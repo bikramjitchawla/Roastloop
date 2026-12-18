@@ -1,0 +1,145 @@
+"""The way through: what happens when, and who is told what."""
+from ccloop import controller, demo
+from ccloop.demo import finding
+
+
+def review(*found, previous=(), verdict=None):
+    blocking = any(f["severity"] == "blocking" for f in found) or any(p[1] == "open" for p in previous)
+    return {"answer": {"verdict": verdict or ("changes" if blocking else "approve"), "summary": "", "findings": list(found),
+                       "previous": [{"id": i, "status": s, "reason": r} for i, s, r in previous]}}
+
+
+def dispute(i="C1", why="Only lists are ever passed", evidence="app.py line 9"):
+    return {"answer": {"summary": "", "responses": [{"id": i, "action": "disputed", "explanation": why, "evidence": evidence}]}}
+
+
+def test_a_finding_is_fixed_and_the_run_waits_for_approval(lab, steps):
+    assert lab.start(steps) == "ready"
+    assert lab.s["head"] == lab.s["verified"] == lab.s["reviewed"] != lab.s["base"]
+    assert lab.finding("C1")["status"] == "resolved"
+    assert [c["who"] for c in lab.calls()] == ["claude", "codex", "claude", "codex", "claude", "codex"]
+    assert lab.s["usd"] == 0.36 and lab.s["tokens"] == 3300
+    assert lab.run.audit() == []
+
+
+def test_both_agents_get_the_same_context_and_brief(lab, steps):
+    (lab.folder / "p").mkdir()
+    (lab.folder / "p" / "facts.md").write_text("Live trading is ON.")
+    lab.start(steps, 'context = ["facts.md"]', {"stats.py": demo.CODE, "test_stats.py": demo.TEST, "AGENTS.md": "Never touch broker code."})
+    shared = [c["prompt"].split("## Shared project context")[1].split("## The brief")[0] for c in lab.calls()]
+    assert len(shared) == 6 and len(set(shared)) == 1
+    assert "Live trading is ON." in shared[0] and "Never touch broker code." in shared[0]
+    assert all("returns 0.0 for any empty sequence" in c["prompt"] for c in lab.calls())
+
+
+def test_claude_sees_the_finding_and_codex_sees_the_answer(lab, steps):
+    lab.start(steps)
+    assert "An empty tuple still crashes" in lab.calls("claude")[2]["prompt"]
+    last = lab.calls("codex")[2]["prompt"]
+    assert "fixed. The check is now `if not numbers`" in last and "+    if not numbers:" in last
+
+
+def test_failing_tests_go_back_to_claude_without_asking_codex(lab, steps):
+    wrong = demo.CODE.replace("    return", "    if numbers == []:\n        return 1.0\n    return")
+    steps["claude"].insert(1, {"write": {"stats.py": wrong, "test_stats.py": demo.NEW_TEST},
+                               "answer": {"summary": "All tests pass.", "responses": []}})
+    assert lab.start(steps) == "ready"
+    assert [c["who"] for c in lab.calls()][:5] == ["claude", "codex", "claude", "claude", "codex"]
+    assert "1.0 != 0.0" in lab.calls("claude")[2]["prompt"]
+
+
+def test_tests_run_on_the_commit_and_not_on_leftovers(lab, steps):
+    """A file that git ignores is not part of the change, so it must not help the tests pass either."""
+    steps["claude"][1]["write"]["test_stats.py"] = "import helper\n" + demo.NEW_TEST
+    steps["claude"][1]["write"]["helper.py"] = ""
+    files = {"stats.py": demo.CODE, "test_stats.py": demo.TEST, ".gitignore": "helper.py\n"}
+    lab.start(steps, "", files)
+    assert "No module named 'helper'" in lab.calls("claude")[2]["prompt"]
+
+
+def test_tests_that_fail_before_any_change_stop_the_run(lab, steps):
+    assert lab.start(steps, files={"stats.py": demo.CODE, "test_stats.py": demo.TEST.replace("3]), 2", "3]), 5")}) == "failed"
+    assert lab.s["reason_code"] == "baseline" and not lab.calls()
+
+
+def test_a_weak_design_is_revised_before_any_code(lab, steps):
+    steps["codex"].insert(0, review(finding("Wrong cause", "It is the caller", "app.py line 2")))
+    revised = {**steps["claude"][0]["answer"], "approach": "Better", "responses": [
+        {"id": "D1", "action": "fixed", "explanation": "Moved", "evidence": ""}]}
+    steps["claude"].insert(1, {"answer": revised})
+    steps["codex"][1] = review(previous=[("D1", "resolved", "ok")])
+    assert lab.start(steps) == "ready"
+    assert lab.finding("D1")["status"] == "resolved" and lab.s["design"]["approach"] == "Better"
+
+
+def test_a_question_waits_for_the_owner_and_the_design_is_still_reviewed(lab, steps):
+    steps["claude"].insert(0, {"answer": {**steps["claude"][0]["answer"], "questions": ["0.0 or None?"]}})
+    assert lab.start(steps) == "needs_you"
+    assert lab.s["reason_code"] == "questions" and not lab.calls("codex")
+    assert "0.0 or None?" in (lab.run.folder / "report.md").read_text()
+    controller.answer(lab.run, "0.0, as in the brief")
+    assert lab.go() == "ready"
+    assert "0.0, as in the brief" in lab.calls("claude")[1]["prompt"] and len(lab.calls("codex")) == 3
+
+
+# ---- disagreement ----------------------------------------------------------------------------------------------
+def disagree(lab, steps, after=()):
+    steps["claude"] = [*steps["claude"][:2], dispute(), *after]
+    steps["codex"] = [*steps["codex"][:2], review(previous=[("C1", "open", "Tuples are passed in report.py")]), steps["codex"][2]]
+    assert lab.start(steps) == "needs_you"
+    assert lab.s["reason_code"] == "disagree"
+
+
+def test_a_disagreement_goes_to_the_owner_with_both_sides(lab, steps):
+    disagree(lab, steps)
+    page = (lab.run.folder / "report.md").read_text()
+    assert "Only lists are ever passed" in page and "Tuples are passed in report.py" in page
+    assert controller.blockers(lab.run)
+
+
+def test_siding_with_claude_settles_the_run(lab, steps):
+    disagree(lab, steps)
+    controller.rule(lab.run, "c1", "drop", "Lists only")
+    before = len(lab.calls())
+    assert lab.go() == "ready" and len(lab.calls()) == before
+    assert lab.finding("C1")["status"] == "dropped"
+
+
+def test_siding_with_codex_makes_claude_fix_it(lab, steps):
+    disagree(lab, steps, after=steps["claude"][2:])
+    controller.rule(lab.run, "C1", "fix", "Any sequence")
+    assert lab.go() == "ready"
+    told = lab.calls("claude")[-1]["prompt"]
+    assert "It is not open to dispute" in told and "must be fixed. Any sequence" in told
+
+
+def test_codex_can_withdraw_a_finding(lab, steps):
+    steps["claude"][2] = dispute()
+    steps["codex"][2] = review(previous=[("C1", "withdrawn", "You are right")])
+    assert lab.start(steps) == "ready"
+    assert lab.finding("C1")["status"] == "withdrawn"
+
+
+def test_the_last_allowed_round_ends_with_the_owner(lab, steps):
+    steps["claude"] = steps["claude"][:2] + [
+        {"write": {"stats.py": demo.FIRST + f"# {n}\n"}, "answer": {"summary": "", "responses": [
+            {"id": "C1", "action": "fixed", "explanation": "now", "evidence": ""}]}} for n in range(9)]
+    steps["codex"] = steps["codex"][:2] + [review(previous=[("C1", "open", "still")])] * 9
+    assert lab.start(steps, "limits = {fix_rounds = 2}") == "needs_you"
+    assert lab.s["reason_code"] == "rounds" and len(lab.calls("claude")) == 4
+    controller.answer(lab.run, "Use `not numbers`")                       # one more try, not a fresh budget
+    assert lab.go() == "needs_you" and len(lab.calls("claude")) == 5
+    controller.extend(lab.run, rounds=2, calls=0, usd=0, lines=0)
+    assert lab.go() == "needs_you" and len(lab.calls("claude")) == 7
+
+
+def test_an_approval_with_a_blocking_finding_does_not_count(lab, steps):
+    steps["codex"][1]["answer"]["verdict"] = "approve"
+    lab.start(steps)
+    assert len(lab.calls("claude")) == 3
+
+
+def test_a_minor_finding_does_not_block_but_is_shown(lab, steps):
+    steps["codex"][1] = review(finding("Name", "Could be clearer", "line 1", severity="minor"))
+    assert lab.start(steps) == "ready"
+    assert "C1, minor, open" in (lab.run.folder / "report.md").read_text()

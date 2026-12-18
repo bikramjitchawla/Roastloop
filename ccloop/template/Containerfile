@@ -1,0 +1,6 @@
+# Only for running this project's tests. Change it to what your project needs.
+FROM docker.io/library/python:3.12-slim
+RUN pip install --no-cache-dir pytest
+# With image_files = ["requirements.txt"] in project.toml:
+# COPY requirements.txt /tmp/requirements.txt
+# RUN pip install --no-cache-dir -r /tmp/requirements.txt

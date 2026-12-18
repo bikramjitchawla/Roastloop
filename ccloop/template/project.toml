@@ -1,0 +1,34 @@
+name = @NAME@
+repo = @REPO@
+base = @BASE@
+context = ["context.md"]     # given to both agents, word for word the same
+
+# Allowed in a change, but always pointed out and confirmed separately. `*` also matches `/`.
+protected = []               # for example "config/*", "deploy.sh", "migrations/*"
+# Never allowed in a change. `.env`, keys and agent settings are always on this list.
+forbidden = []
+tests = ["tests/*"]
+
+[limits]
+design_rounds = 2
+fix_rounds = 3
+agent_calls = 16
+claude_usd_per_call = 3.0
+claude_usd_total = 12.0
+call_minutes = 20
+verify_minutes = 10
+diff_lines = 400
+
+[claude]
+design_model = "fable"       # investigates and plans
+build_model = "opus"         # writes the change
+
+[codex]
+model = ""                   # empty: whatever your Codex uses by default
+
+[verify]
+isolation = "container"      # no network, no credentials, only a copy of the commit
+image = @IMAGE@
+containerfile = "Containerfile"
+image_files = []             # repo files the image build needs, for example ["requirements.txt"]
+commands = [@TEST@]
