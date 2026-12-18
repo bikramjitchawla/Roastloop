@@ -107,3 +107,9 @@ ccloop start myapp --brief example     # a file in the project's briefs/ folder
 
 - `pip install -e '.[dev]' && python -m pytest -q`
 - No dependencies outside Python's standard library, apart from pytest for the tests.
+
+## Licence
+
+- Copyright 2026 Bikramjit Chawla.
+- Use it under either the [MIT licence](LICENSE-MIT) or the [Apache License 2.0](LICENSE-APACHE), whichever you prefer.
+- Unless you say otherwise, anything you contribute is offered under both, with no extra terms.
