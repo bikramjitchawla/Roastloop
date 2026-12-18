@@ -1,0 +1,97 @@
+"""report.md: the whole run on one page, written for the person who has to decide."""
+import json
+from pathlib import Path
+
+from . import gitops
+from .config import Project
+
+
+def clean(text) -> str:
+    """Agents' text on your terminal: no control characters, so it cannot move the cursor or hide a line."""
+    return "".join(c if c in "\n\t" or (ord(c) >= 32 and not 127 <= ord(c) <= 159 and c not in _BIDI) else "?" for c in str(text))
+
+
+_BIDI = "\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069"
+
+
+def write_json(path: Path, value) -> None:
+    path.write_text(json.dumps(value, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+
+
+def flags(run, ws) -> dict:
+    project = Project.from_dict(run.state["project"])
+    changes = ws.changes(run.state["base"], run.state["head"])
+    return {"changes": changes, "protected": gitops.protected(changes, project),
+            "tests": gitops.touched_tests(changes, project)}
+
+
+def next_steps(run) -> list[str]:
+    s, i = run.state, run.state["id"]
+    if s["status"] == "ready":
+        return [f"Read the change: `ccloop diff {i}`", f"Approve this exact commit: `ccloop approve {i}`",
+                f"Or turn it down: `ccloop reject {i} --why \"...\"`"]
+    if s["status"] == "approved":
+        repo, branch = s["project"]["repo"], s["branch"]
+        return [f"Bring it into your checkout: `git -C \"{repo}\" fetch \"{run.folder / 'repo.git'}\" {branch}:{branch}`",
+                f"Open a pull request from it: `git -C \"{repo}\" push -u origin {branch}`",
+                f"Before you deploy, confirm the commit: `ccloop check {i} --commit <commit>`",
+                "Nothing was merged or deployed."]
+    if s["status"] == "needs_you":
+        return {"questions": [f"Answer: `ccloop answer {i} \"...\"`"],
+                "disagree": [f"Side with Codex: `ccloop rule {i} <finding> fix --note \"...\"`",
+                             f"Side with Claude: `ccloop rule {i} <finding> drop --note \"...\"`"],
+                "calls": [f"Allow more: `ccloop extend {i} --calls 6`"],
+                "budget": [f"Allow more: `ccloop extend {i} --usd 5`"],
+                "size": [f"Accept the size: `ccloop extend {i} --lines 300`"],
+                "rounds": [f"Give guidance and one more try: `ccloop answer {i} \"...\"`",
+                           f"Or settle a finding: `ccloop rule {i} <finding> drop --note \"...\"`"],
+                }.get(s["reason_code"], [f"Give guidance and one more try: `ccloop answer {i} \"...\"`"]) + [f"Then: `ccloop resume {i}`"]
+    if s["status"] in ("stopped", "failed", "running"):
+        return [f"Continue where it left off: `ccloop resume {i}`"]
+    return []
+
+
+def text(run, ws) -> str:
+    s, f = run.state, flags(run, ws)
+    out = [f"# {s['title']}", "", f"- **Run:** {s['id']}", f"- **Status:** {s['status'].replace('_', ' ')}" + (f" ({s['reason']})" if s["reason"] else ""),
+           f"- **Commit:** {s['head']}" + (" (no change yet)" if s["head"] == s["base"] else ""), f"- **Based on:** {s['base']}"]
+    if s["head"] != s["base"]:
+        good = lambda key: "yes, this commit" if s[key] == s["head"] else "not this commit"
+        out += [f"- **Tests passed:** {good('verified')}", f"- **Codex reviewed:** {good('reviewed')}"]
+    out += [f"- **Used:** {s['calls']} agent calls, about ${s['usd']:.2f} for Claude, {s['tokens']:,} tokens for Codex"]
+    if f["changes"]:
+        out += ["", "## Files", ""]
+        for c in f["changes"]:
+            marks = [m for m, on in (("PROTECTED", c.path in f["protected"]), ("existing test edited", c.path in f["tests"])) if on]
+            out.append(f"- `{c.path}`: {gitops_kind(c)}" + (f" ({', '.join(marks)})" if marks else ""))
+    if s["design"]:
+        out += ["", "## Plan", "", f"- **Cause:** {s['design']['cause']}", f"- **Approach:** {s['design']['approach']}"]
+        out += [f"- **Risk:** {r}" for r in s["design"]["risks"]]
+        out += [f"- **Left alone:** {r}" for r in s["design"]["out_of_scope"]]
+        if s["reason_code"] == "questions":
+            out += ["", "## Questions for you", "", *[f"- {q}" for q in s["design"]["questions"]]]
+    if s["summary"]:
+        out += ["", "## What Claude says it did", "", s["summary"]]
+    if s["findings"]:
+        out += ["", "## Findings", ""]
+        for x in s["findings"]:
+            where = f" `{x['file']}:{x['line']}`" if x["file"] else ""
+            out.append(f"- **{x['id']}, {x['severity']}, {x['status'].replace('_', ' ')}:** {x['title']}{where}")
+            out += [f"  - Codex: {x['detail']} Evidence: {x['evidence']}", *[f"  - {h['by']}: {h['said']}" for h in x["history"]]]
+    if s["test_log"]:
+        out += ["", "## Failing tests", "", "```", *s["test_log"].splitlines()[-25:], "```"]
+    if s["notes"]:
+        out += ["", "## Your decisions", "", *[f"- {n}" for n in s["notes"]]]
+    steps = next_steps(run)
+    if steps:
+        out += ["", "## Next", "", *[f"- {x}" for x in steps]]
+    return clean("\n".join(out)) + "\n"
+
+
+def gitops_kind(c) -> str:
+    size = "binary" if c.lines < 0 else f"{c.lines} line{'' if c.lines == 1 else 's'}"
+    return {"A": "added", "M": "changed", "D": "deleted"}.get(c.kind, "type changed") + f", {size}"
+
+
+def write(run, ws) -> None:
+    (run.folder / "report.md").write_text(text(run, ws), encoding="utf-8")

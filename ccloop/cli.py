@@ -1,0 +1,321 @@
+"""ccloop: the commands you type."""
+import argparse
+import json
+import os
+import re
+import shlex
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+from . import __version__, controller, gitops, process, report, store, verify
+from .config import ConfigError, Project, load
+from .controller import Controller
+from .gitops import GitError, Workspace
+from .store import RunError
+
+TEMPLATE = Path(__file__).resolve().parent / "template"
+# Set by Claude Code and Codex in the programs they start.
+AGENT_MARKS = ("CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT", "CODEX_SANDBOX", "CODEX_SANDBOX_NETWORK_DISABLED", "CODEX_THREAD_ID")
+
+
+def require_person(what: str) -> None:
+    """A speed bump for agents, not a wall: see "What this does not protect against" in the README."""
+    if any(os.environ.get(m) for m in AGENT_MARKS):
+        raise RunError(f"{what} is for you to do yourself, in a terminal that no agent controls")
+    if not (sys.stdin.isatty() and sys.stdout.isatty()):
+        raise RunError(f"{what} needs a person at a terminal")
+
+
+def project_file(name: str) -> Path:
+    path = Path(name).expanduser()
+    if path.suffix == ".toml":
+        return path
+    return projects() / name / "project.toml"
+
+
+def projects() -> Path:
+    """Your project settings live outside this repository, so they are never published with it."""
+    return Path(os.environ.get("CCLOOP_PROJECTS", store.home() / "projects")).expanduser()
+
+
+def cmd_init(a) -> int:
+    if not re.fullmatch(r"[a-z0-9][a-z0-9_-]*", a.name):
+        raise RunError("a project name uses small letters, digits, - and _")
+    repo = Path(a.repo).expanduser().resolve()
+    gitops.resolve(str(repo), a.base)
+    folder = projects() / a.name
+    if folder.exists():
+        raise RunError(f"{folder} already exists")
+    values = {"NAME": a.name, "REPO": str(repo), "BASE": a.base, "IMAGE": f"localhost/ccloop-{a.name}", "TEST": shlex.split(a.test)}
+    text = (TEMPLATE / "project.toml").read_text(encoding="utf-8")
+    for key, value in values.items():
+        text = text.replace(f"@{key}@", json.dumps(value, ensure_ascii=False))
+    (folder / "briefs").mkdir(parents=True)
+    (folder / "project.toml").write_text(text, encoding="utf-8")
+    for name, target in (("context.md", "context.md"), ("Containerfile", "Containerfile"), ("example-brief.md", "briefs/example.md")):
+        shutil.copy(TEMPLATE / name, folder / target)
+    load(folder / "project.toml")
+    print(f"- Created {folder}\n- Fill in context.md and the Containerfile, and list your protected files in project.toml\n- Then: ccloop image {a.name}")
+    return 0
+
+
+def show(run) -> None:
+    print("\n" + report.text(run, Workspace(run.folder, run.state["branch"])))
+
+
+def work(run) -> int:
+    status = Controller(run).advance()
+    show(run)
+    print(f"- Everything is in {run.folder}")
+    return {"ready": 0, "approved": 0, "needs_you": 3, "stopped": 4}.get(status, 1)
+
+
+def cmd_start(a) -> int:
+    project = load(project_file(a.project), a.repo)
+    if a.brief:
+        path = Path(a.brief).expanduser()
+        beside = Path(project.folder) / "briefs" / f"{a.brief}.md"
+        path = path if path.is_file() else beside
+        if not path.is_file():
+            raise RunError(f"no brief at {a.brief} or {beside}")
+        brief = path.read_text(encoding="utf-8")
+    elif a.ask and a.done:
+        brief = f"# {a.ask}\n\n## Done when\n\n" + "\n".join(f"- {d}" for d in a.done)
+    else:
+        raise RunError("say what you want: --brief FILE, or --ask \"...\" with at least one --done \"...\"")
+    if project.verify.isolation == "container":
+        _need_image(project)
+    run = controller.create_run(project, brief)
+    print(f"- Run {run.state['id']}\n- Working on a private copy of {project.repo} at {run.state['base'][:8]}")
+    return work(run)
+
+
+def cmd_resume(a) -> int:
+    run = store.find(a.run)
+    (run.folder / "STOP").unlink(missing_ok=True)
+    if run.state["status"] == "needs_you":
+        show(run)
+        raise RunError("this run needs a decision from you first (see Next above)")
+    return work(run)
+
+
+def cmd_status(a) -> int:
+    if a.run:
+        show(store.find(a.run))
+        return 0
+    found = store.runs()
+    for r in found:
+        s = r.state
+        print(f"- {s['id']}  [{s['project']['name']}]  {s['status'].replace('_', ' ')}"
+              + (f": {report.clean(s['reason'])}" if s["reason"] else f" ({s['stage'].replace('_', ' ')})"))
+    if not found:
+        print("- No runs yet")
+    return 0
+
+
+def cmd_diff(a) -> int:
+    run = store.find(a.run)
+    print(report.clean(Workspace(run.folder, run.state["branch"]).diff(run.state["base"], run.state["head"])))
+    return 0
+
+
+def cmd_stop(a) -> int:
+    run = store.find(a.run)
+    (run.folder / "STOP").touch()
+    print("- It stops within a second or two. `ccloop resume` continues it.")
+    return 0
+
+
+def cmd_rule(a) -> int:
+    require_person("settling a finding")
+    run = store.find(a.run)
+    controller.rule(run, a.finding, a.decision, a.note)
+    return _decided(run)
+
+
+def cmd_answer(a) -> int:
+    require_person("answering for the owner")
+    run = store.find(a.run)
+    controller.answer(run, a.text)
+    return _decided(run)
+
+
+def cmd_extend(a) -> int:
+    require_person("raising a limit")
+    run = store.find(a.run)
+    controller.extend(run, a.rounds, a.calls, a.usd, a.lines)
+    return _decided(run)
+
+
+def _decided(run) -> int:
+    waiting = run.state["status"] == "needs_you"
+    print(f"- Noted. {'Still to settle: ' + run.state['reason'] if waiting else 'Continue with: ccloop resume ' + run.state['id']}")
+    return 0
+
+
+def cmd_reject(a) -> int:
+    require_person("rejecting a change")
+    run = store.find(a.run)
+    controller.reject(run, a.why)
+    print("- Rejected. The records are kept.")
+    return 0
+
+
+def cmd_approve(a) -> int:
+    require_person("approving a change")
+    run = store.find(a.run)
+    show(run)
+    problems = controller.blockers(run)
+    if problems:
+        raise RunError("cannot be approved: " + "; ".join(problems))
+    commit = run.state["head"]
+    marked = report.flags(run, Workspace(run.folder, run.state["branch"]))
+    for title, paths in (("Protected files in this change", marked["protected"]), ("Existing tests that were edited", marked["tests"])):
+        if paths:
+            print(f"- {title}: {', '.join(map(report.clean, paths))}")
+    if marked["protected"] and input("- Type `protected` to accept the protected files: ").strip() != "protected":
+        raise RunError("not approved")
+    if input(f"- Type the first 8 characters of the commit to approve it ({commit[:8]}): ").strip() != commit[:8]:
+        raise RunError("not approved")
+    controller.approve(run, commit)
+    print("\n".join(["- Approved.", *[f"- {x}" for x in report.next_steps(run)]]))
+    return 0
+
+
+def cmd_check(a) -> int:
+    """For scripts too: exit code 0 only when this exact commit is the one you approved and the records are intact."""
+    run = store.find(a.run)
+    approval = run.state.get("approval")
+    problems = run.audit()
+    if not approval:
+        problems.append("this run has no approval")
+    elif a.commit != approval["commit"]:
+        problems.append(f"{a.commit[:8]} is not the approved commit {approval['commit'][:8]}: the approval does not cover it")
+    print("\n".join(f"- {p}" for p in problems) or f"- Approved: {a.commit}")
+    return 1 if problems else 0
+
+
+def cmd_audit(a) -> int:
+    run = store.find(a.run)
+    for e in run.events():
+        if e["kind"] != "file":
+            data = "  ".join(f"{k}={v}" for k, v in e["data"].items() if v not in ("", [], 0, None))
+            print(report.clean(f"- {e['n']:>3}  {e['at']}  {e['kind']}  {data}")[:220])
+    problems = run.audit()
+    print("\n".join(f"- PROBLEM: {p}" for p in problems) or "- The log is intact and every recorded file is unchanged.")
+    return 1 if problems else 0
+
+
+def _need_image(project: Project) -> None:
+    eng = verify.engine(project)
+    if subprocess.run([eng, "image", "inspect", project.verify.image], capture_output=True).returncode:
+        raise RunError(f"the test image {project.verify.image} does not exist yet: run `ccloop image {project.name}` first")
+
+
+def cmd_image(a) -> int:
+    """Build the test image. The build sees only the files listed in `image_files`, never your whole checkout."""
+    project = load(project_file(a.project), a.repo)
+    if not project.verify.containerfile:
+        raise ConfigError("verify.containerfile is not set")
+    eng = verify.engine(project)
+    _, commit = gitops.resolve(project.repo, project.base)
+    folder = store.home() / "image" / project.name
+    shutil.rmtree(folder, ignore_errors=True)
+    folder.mkdir(parents=True)
+    shutil.copy(Path(project.folder) / project.verify.containerfile, folder / "Containerfile")
+    for name in project.verify.image_files:
+        target = folder / name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(gitops._git(["-c", f"safe.directory={project.repo}", "-C", project.repo, "show", f"{commit}:{name}"]), encoding="utf-8")
+    return subprocess.run([eng, "build", "-t", project.verify.image, "-f", str(folder / "Containerfile"), str(folder)]).returncode
+
+
+def cmd_doctor(a) -> int:
+    project = load(project_file(a.project), a.repo)
+    ok = True
+
+    def line(good: bool, text: str) -> None:
+        nonlocal ok
+        ok &= good
+        print(f"- {'OK     ' if good else 'PROBLEM'}  {text}")
+
+    for name, cmd in (("Claude Code", project.claude.command), ("Codex", project.codex.command), ("git", ["git"])):
+        try:
+            p = subprocess.run([*cmd, "--version"], capture_output=True, text=True, timeout=30, env=process.clean_env())
+            line(p.returncode == 0, f"{name}: {(p.stdout or p.stderr).strip().splitlines()[0] if (p.stdout or p.stderr).strip() else 'no version'}")
+        except (OSError, subprocess.TimeoutExpired):
+            line(False, f"{name}: `{cmd[0]}` was not found")
+    try:
+        _, commit = gitops.resolve(project.repo, project.base)
+        line(True, f"{project.repo}: {project.base} is at {commit[:8]}")
+        dirty = gitops._git(["-c", f"safe.directory={project.repo}", "-C", project.repo, "status", "--porcelain"]).strip()
+        if dirty:
+            print("- NOTE     your checkout has uncommitted changes: a run does not see them")
+    except GitError as e:
+        line(False, f"{project.repo}: {e}")
+    if project.verify.isolation == "container":
+        try:
+            _need_image(project)
+            line(True, f"tests run in {project.verify.image} with {verify.engine(project)}, without network")
+        except (ConfigError, RunError) as e:
+            line(False, str(e))
+    else:
+        print("- NOTE     tests run directly on this computer (verify.isolation = \"none\"), with your user's access")
+    print("- NOTE     sign-in is not checked here: run `claude` and `codex login` once yourself")
+    return 0 if ok else 1
+
+
+def cmd_demo(a) -> int:
+    from .demo import prepare
+    return work(prepare())
+
+
+def parser() -> argparse.ArgumentParser:
+    p = argparse.ArgumentParser(prog="ccloop", description="Claude builds, Codex reviews, a script referees, you approve.")
+    p.add_argument("--version", action="version", version=__version__)
+    sub = p.add_subparsers(required=True, metavar="command")
+
+    def add(name, fn, text, *args):
+        c = sub.add_parser(name, help=text, description=text)
+        for flags, options in args:
+            c.add_argument(*flags, **options)
+        c.set_defaults(fn=fn)
+
+    run = (["run"], {"help": "run id, or the start of one"})
+    project = (["project"], {"help": "a project name, or a .toml file"})
+    repo = (["--repo"], {"help": "use this checkout instead of the one in the project file"})
+    add("demo", cmd_demo, "Try the whole loop with stand-in agents: free, offline, on a throwaway project")
+    add("init", cmd_init, "Set up a project", (["name"], {}), (["--repo"], {"required": True, "help": "your local checkout"}),
+        (["--base"], {"default": "main"}), (["--test"], {"default": "python -m pytest -q", "help": "the command that runs its tests"}))
+    add("doctor", cmd_doctor, "Check that a project is ready to run", project, repo)
+    add("image", cmd_image, "Build the container image that the tests run in", project, repo)
+    add("start", cmd_start, "Start a run", project, repo, (["--brief"], {"help": "a brief file, or its name in the project's briefs/"}),
+        (["--ask"], {"help": "what you want, in one line"}), (["--done"], {"action": "append", "help": "a point that must be true at the end (repeat it)"}))
+    add("status", cmd_status, "List the runs, or show one", (["run"], {"nargs": "?"}))
+    add("diff", cmd_diff, "Show the change", run)
+    add("stop", cmd_stop, "Stop a run safely", run)
+    add("resume", cmd_resume, "Continue after a stop, a crash, a failure or your decision", run)
+    add("answer", cmd_answer, "Answer a question or give guidance", run, (["text"], {}))
+    add("rule", cmd_rule, "Settle a finding the agents disagree on", run, (["finding"], {}),
+        (["decision"], {"choices": ["fix", "drop"]}), (["--note"], {"default": "", "help": "why; both agents will see it"}))
+    add("extend", cmd_extend, "Raise a limit for this run only", run, *[([f"--{n}"], {"type": t, "default": t(0)})
+        for n, t in (("rounds", int), ("calls", int), ("usd", float), ("lines", int))])
+    add("approve", cmd_approve, "Approve one exact commit", run)
+    add("reject", cmd_reject, "Turn a change down", run, (["--why"], {"default": ""}))
+    add("check", cmd_check, "Is this commit the approved one?", run, (["--commit"], {"required": True, "help": "full commit id"}))
+    add("audit", cmd_audit, "Show the event log and check that nothing was altered", run)
+    return p
+
+
+def main(argv=None) -> int:
+    a = parser().parse_args(argv)
+    try:
+        return a.fn(a)
+    except (RunError, ConfigError, GitError) as e:
+        print(f"- {report.clean(e)}", file=sys.stderr)
+        return 2
+    except (KeyboardInterrupt, EOFError):
+        print("\n- Cancelled", file=sys.stderr)
+        return 130
