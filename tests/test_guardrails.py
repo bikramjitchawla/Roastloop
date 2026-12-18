@@ -159,7 +159,7 @@ def test_agents_cannot_decide_for_you(lab, steps, person, monkeypatch, capsys, c
 # ---- records ---------------------------------------------------------------------------------------------------
 def test_the_audit_notices_changes(lab, steps):
     lab.start(steps)
-    log, page = lab.run.folder / "events.jsonl", next((lab.run.folder / "steps").glob("*-review")) / "answer.json"
+    log, page = lab.run.folder / "events.jsonl", lab.run.folder / "steps" / "06-review" / "answer.json"
     good, answer = log.read_text(), page.read_text()
     log.write_text(good.replace('"ok": true', '"ok": false', 1))
     assert "was changed" in lab.run.audit()[0]
@@ -167,6 +167,7 @@ def test_the_audit_notices_changes(lab, steps):
     log.write_text("".join(lines[:4] + lines[5:]))
     assert lab.run.audit()
     log.write_text(good)
+    assert "changes" in answer
     page.write_text(answer.replace("changes", "approve"))
     assert lab.run.audit() == [f"{page.relative_to(lab.run.folder)} was changed after it was recorded"]
     assert controller.blockers(lab.run)
