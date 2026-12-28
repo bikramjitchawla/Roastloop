@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ccloop board</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="/board.css">
+</head>
+<body>
+<nav id="runs" aria-label="Runs"><h2>Runs</h2><div id="run-list"></div></nav>
+<main id="main" hidden>
+  <header>
+    <p id="title"></p>
+    <h1 id="headline" aria-live="polite"></h1>
+    <p id="detail"></p>
+  </header>
+  <div id="scene-box" tabindex="0" role="group" aria-label="The line, from the first tests to your gate"><svg id="scene" viewBox="0 92 1300 334" role="img" aria-labelledby="headline"></svg></div>
+  <section id="replay" aria-label="Replay">
+    <button id="play" type="button">Replay</button>
+    <input id="scrub" type="range" min="0" value="0" aria-label="Moment in the run">
+    <button id="to-live" type="button">Back to now</button>
+  </section>
+  <section id="next" hidden><h2>What you can do</h2><ul></ul></section>
+  <div id="below">
+    <section id="story"><h2>What happened</h2><ol></ol></section>
+    <section id="facts">
+      <div role="tablist" aria-label="Details">
+        <button role="tab" id="tab-findings" aria-controls="panel">Problems found</button>
+        <button role="tab" id="tab-diff" aria-controls="panel">The change</button>
+        <button role="tab" id="tab-plan" aria-controls="panel">The plan</button>
+        <button role="tab" id="tab-limits" aria-controls="panel">Limits</button>
+      </div>
+      <div id="panel" role="tabpanel" tabindex="0"></div>
+    </section>
+  </div>
+</main>
+<div id="empty" hidden></div>
+<script src="/board.js"></script>
+</body>
+</html>
