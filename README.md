@@ -103,6 +103,7 @@ ccloop board --demo    # a sample run, free and offline
 - **Tests run on a clean copy of one exact commit,** in a container without network or credentials. What an agent says about tests is never used.
 - **Codex's approval counts only** when nothing blocking is open on the same commit that passed the tests.
 - **A finding that Claude disputes and Codex keeps open goes to you,** with both sides.
+- **Commits are in your name,** the one in your git settings (`git config user.name`). The message names the run, and the run's log says which agent did what.
 - **Your approval is for one commit id.** It needs a terminal and the commit typed in, and is refused inside Claude Code or Codex.
 - **Protected files** are pointed out and need a second yes. **Forbidden files** (`.env`, keys, agent settings, anything you list) are thrown away.
 - **Limits:** rounds, calls, minutes, Claude dollars and size of the change.

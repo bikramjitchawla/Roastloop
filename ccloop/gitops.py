@@ -45,6 +45,17 @@ def resolve(repo: str, ref: str) -> tuple[str, str]:
     return full, commit
 
 
+def owner(repo: str) -> dict:
+    """The name and address you commit with, from your own git settings. Reading a setting runs nothing."""
+    env = {k: v for k, v in os.environ.items() if k in ("PATH", "HOME", "XDG_CONFIG_HOME", "GIT_CONFIG_GLOBAL")}
+    said = {}
+    for key in ("name", "email"):
+        p = subprocess.run(["git", "-c", f"safe.directory={repo}", "-C", repo, "config", "--get", f"user.{key}"],
+                           capture_output=True, text=True, env=env)
+        said[key] = p.stdout.strip() if p.returncode == 0 else ""
+    return said if all(said.values()) else {"name": "ccloop", "email": "ccloop@localhost"}
+
+
 def matches(path: str, patterns) -> bool:
     return any(fnmatchcase(path.lower(), p.lower()) for p in patterns)
 
@@ -117,9 +128,9 @@ class Workspace:
             out.append(Change(path, kind[0], mode, counts.get(path, 0)))
         return out
 
-    def commit(self, message: str, author: str) -> str:
-        who = _env(GIT_AUTHOR_NAME=author, GIT_AUTHOR_EMAIL="ccloop@localhost",
-                   GIT_COMMITTER_NAME="ccloop", GIT_COMMITTER_EMAIL="ccloop@localhost")
+    def commit(self, message: str, author: dict) -> str:
+        who = _env(GIT_AUTHOR_NAME=author["name"], GIT_AUTHOR_EMAIL=author["email"],
+                   GIT_COMMITTER_NAME=author["name"], GIT_COMMITTER_EMAIL=author["email"])
         self.git("commit", "-q", "--no-verify", "-m", message, env=who)
         return self.head()
 
