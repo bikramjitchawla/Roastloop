@@ -1,0 +1,8 @@
+import unittest
+
+from settings import parse
+
+
+class SettingsTest(unittest.TestCase):
+    def test_parse(self):
+        self.assertEqual(parse("a = 1\n\nb = x=y"), {"a": "1", "b": "x=y"})
