@@ -1,6 +1,7 @@
 """The way through: what happens when, and who is told what."""
 from ccloop import controller, demo
 from ccloop.demo import finding
+from ccloop.gitops import Workspace
 
 
 def review(*found, previous=(), verdict=None):
@@ -20,6 +21,23 @@ def test_a_finding_is_fixed_and_the_run_waits_for_approval(lab, steps):
     assert [c["who"] for c in lab.calls()] == ["claude", "codex", "claude", "codex", "claude", "codex"]
     assert lab.s["usd"] == 0.36 and lab.s["tokens"] == 3300
     assert lab.run.audit() == []
+
+
+def test_commits_are_in_your_name(lab, steps, monkeypatch, tmp_path):
+    (tmp_path / "gitconfig").write_text("[user]\n\tname = Asha Rao\n\temail = asha@example.com\n")
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(tmp_path / "gitconfig"))
+    assert lab.start(steps) == "ready"
+    log = Workspace(lab.run.folder, lab.s["branch"]).git("log", "--format=%an <%ae>, %cn <%ce>%n%b", f"{lab.s['base']}..{lab.s['head']}")
+    assert log.count("Asha Rao <asha@example.com>, Asha Rao <asha@example.com>") == 2
+    assert "Claude" not in log and f"ccloop run {lab.s['id']}" in log
+    assert [e["data"]["agent"] for e in lab.run.events() if e["kind"] == "answer"] == ["claude", "codex"] * 3
+
+
+def test_without_a_git_name_commits_still_work(lab, steps, monkeypatch, tmp_path):
+    (tmp_path / "empty").write_text("")
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(tmp_path / "empty"))
+    assert lab.start(steps) == "ready"
+    assert Workspace(lab.run.folder, lab.s["branch"]).git("log", "-1", "--format=%an <%ae>", lab.s["head"]).strip() == "ccloop <ccloop@localhost>"
 
 
 def test_both_agents_get_the_same_context_and_brief(lab, steps):

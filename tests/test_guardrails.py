@@ -196,7 +196,7 @@ def test_a_new_commit_cancels_the_chance_to_approve(lab, steps, person):
     ws = gitops.Workspace(lab.run.folder, lab.s["branch"])
     (ws.tree / "stats.py").write_text("print('slipped in')\n")
     ws.stage()
-    ws.commit("later", "someone")
+    ws.commit("later", {"name": "someone", "email": "someone@example.com"})
     person(lab.s["head"][:8])
     assert cli.main(["approve", lab.s["id"]]) == 2
     with pytest.raises(RunError, match="not the one that was tested"):

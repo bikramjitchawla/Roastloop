@@ -56,7 +56,7 @@ def create_run(project: Project, brief: str) -> Run:
         shared.append(f"### {name}\n\n{path.read_text(encoding='utf-8').strip()}")
     run_id = f"{datetime.now():%Y%m%d-%H%M%S}-{slug(title)}-{secrets.token_hex(2)}"
     run = Run.create(home() / "runs" / project.name / run_id, {
-        "id": run_id, "title": title, "created": now(), "project": project.to_dict(),
+        "id": run_id, "title": title, "created": now(), "author": gitops.owner(project.repo), "project": project.to_dict(),
         "status": "running", "stage": "baseline", "reason": "", "reason_code": "",
         "base": commit, "head": commit, "branch": f"ccloop/{run_id}",
         "verified": None, "reviewed": None, "steps": 0, "calls": 0, "usd": 0.0, "tokens": 0,
@@ -272,7 +272,8 @@ class Controller:
             self.run.event("secret_refused", problems=found)
             raise Pause("needs_you", "the change seems to add a secret, so it was thrown away: " + "; ".join(found[:10]), "secret")
         title = ("Fix: " if fixing else "") + self.s["title"]
-        commit = self.ws.commit(f"{title}\n\n{summary}\n\nccloop run {self.s['id']}", "Claude (ccloop)")
+        commit = self.ws.commit(f"{title}\n\n{summary}\n\nccloop run {self.s['id']}",
+                                self.s.get("author") or gitops.owner(self.project.repo))
         step = self.run.folder / "steps" / f"{self.s['steps']:02d}-{'fix' if fixing else 'build'}" / "change.diff"
         step.write_text(self.ws.diff(self.s["head"], commit), encoding="utf-8")
         self.run.record_file(step)
