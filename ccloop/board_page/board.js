@@ -85,7 +85,7 @@ function drawScene() {
   for (const id of ORDER) {
     const label = svg('text', { x: AT[id], y: id === 'build' ? 116 : 132, 'text-anchor': 'middle' }, NAMES[id])
     if (id === 'build') label.setAttribute('x', AT[id] - 14)
-    parts.stations[id] = svg('g', { class: 'station' }, ...BUILDINGS[id](AT[id]), label)
+    parts.stations[id] = svg('g', { class: 'station' }, svg('g', { class: 'house' }, ...BUILDINGS[id](AT[id])), label)
     scene.append(parts.stations[id])
   }
   const main = `M20 ${TRACK} H${WIDE - 14}`
@@ -184,12 +184,21 @@ const clock = (iso) => new Date(iso).toLocaleTimeString([], { hour: '2-digit', m
 const ago = (s) => (s < 60 ? 'less than a minute' : s < 7200 ? `${Math.floor(s / 60)} minute${s < 120 ? '' : 's'}` : `${Math.floor(s / 3600)} hours`)
 const WORDS = { running: ['Working', ''], ready: ['Ready for you', 'you'], needs_you: ['Needs you', 'you'], approved: ['Approved', 'done'], rejected: ['Turned down', ''], stopped: ['Stopped', ''], failed: ['Failed', 'bad'] }
 
+/** Draw a list again without taking the keyboard focus or the reading position away from the person using it. */
+function redraw(box, ...content) {
+  const at = document.activeElement, i = box.contains(at) ? [...box.querySelectorAll('button')].indexOf(at) : -1, key = i >= 0 && at.dataset.key
+  box.replaceChildren(...content)
+  if (i < 0) return
+  const now = [...box.querySelectorAll('button')], same = key ? now.find((b) => b.dataset.key === key) : now[i]
+  if (same) same.focus({ preventScroll: true })
+}
+
 function showRuns() {
-  $('run-list').replaceChildren(...runs.map((r) => {
+  redraw($('run-list'), ...runs.map((r) => {
     const [word, mood] = WORDS[r.status] || [r.status, ''], at = 6 + ORDER.indexOf(r.station) * 38
     const mini = svg('svg', { class: 'mini', viewBox: '0 0 240 12', 'aria-hidden': 'true' }, line('M6 6 H234', 'line', 2), ...ORDER.map((_, i) => circle(6 + i * 38, 6, 2.5, 'lamp-off')),
       circle(at, 6, 6, mood === 'you' ? 'you' : mood === 'bad' ? 'stop' : mood === 'done' ? 'go' : 'rail'))
-    return make('button', { class: 'run', type: 'button', 'aria-current': String(r.id === chosen), onclick: () => choose(r.id) },
+    return make('button', { class: 'run', type: 'button', 'data-key': r.id, 'aria-current': String(r.id === chosen), onclick: () => choose(r.id) },
       make('b', {}, r.title), make('span', { class: mood }, word), make('span', {}, ` in ${r.project}`), mini)
   }))
 }
@@ -215,14 +224,14 @@ function showDetail() {
 }
 
 function showStory() {
-  $('story').querySelector('ol').replaceChildren(...run.frames.map((f, i) => make('li', {},
-    make('button', { class: 'moment', type: 'button', onclick: () => { stopPlaying(); moment = i; show() } },
+  redraw($('story').querySelector('ol'), ...run.frames.map((f, i) => make('li', {},
+    make('button', { class: 'moment', type: 'button', 'data-key': `moment ${i}`, onclick: () => { stopPlaying(); moment = i; show() } },
       make('time', { datetime: f.at }, clock(f.at)), make('span', {}, make('b', { class: f.mood }, f.text), f.detail && make('small', {}, f.detail))))))
   if (told >= 0 && run.frames.length > told) for (const el of [...$('story').querySelectorAll('.moment')].slice(told)) once(el, 'arrived')
   told = run.frames.length
   const list = $('next').querySelector('ul')
   $('next').hidden = !run.next.length || run.status === 'ready' || run.choices.length > 0
-  list.replaceChildren(...run.next.map((text) => {
+  redraw(list, ...run.next.map((text) => {
     const [before, command, after] = text.split('`')
     return make('li', {}, before, command && make('code', {}, command), after, command && copy(command, 'Copy'))
   }))
@@ -314,9 +323,13 @@ const PANELS = {
     make('meter', { min: 0, max: most || 1, value: used, high: most * 0.8 || 1, optimum: 0, 'aria-label': name }), make('span', {}, unit ? `$${used.toFixed(2)} of $${most}` : `${used} of ${most}`)))],
 }
 const TABS = Object.keys(PANELS)
+let panelKey = ''
 function showPanel() {
   for (const t of TABS) { $(`tab-${t}`).setAttribute('aria-selected', String(t === tab)); $(`tab-${t}`).tabIndex = t === tab ? 0 : -1 }
   $('panel').setAttribute('aria-labelledby', `tab-${tab}`)
+  const key = JSON.stringify([run.id, tab, run.findings, run.plan, run.limits, run.head, change])
+  if (key === panelKey) return
+  panelKey = key
   $('panel').replaceChildren(...PANELS[tab]())
 }
 async function loadDiff() {
