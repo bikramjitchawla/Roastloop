@@ -51,6 +51,7 @@ ccloop start myapp --brief example     # a file in the project's briefs/ folder
 | `ccloop board` | Watch the work in your browser |
 | `ccloop diff <run>` | The change |
 | `ccloop approve <run>` / `reject <run>` | Your decision |
+| `ccloop ship <run>` | Push and deploy an approved run, or continue that |
 | `ccloop rule <run> C1 fix` (or `drop`) | Settle a finding the agents disagree on |
 | `ccloop answer <run> "..."` | Answer a question or give guidance |
 | `ccloop extend <run> --calls 6` | Raise a limit for this run only |
@@ -75,6 +76,31 @@ ccloop start myapp --brief example --design fable        # for this run only
 
 - The list for Codex comes from your own Codex. GPT-6.3 Astra needs a recent one: update Codex if `ccloop doctor` says that it is not offered.
 
+## Push and deploy after your approval
+
+Off by default. Switch it on in the project's `project.toml`:
+
+```toml
+[ship]
+push = true
+deploy = ["./deploy.sh", "203.0.113.7", "~/keys/server.pem"]
+quiet = ["Mon-Fri 08:30-16:45"]
+timezone = "Asia/Kolkata"
+```
+
+Then your one approval sets off the rest. ccloop does it, not an agent:
+
+1. **At the start** it pulls, so that the run works on what is on GitHub.
+2. **You approve** the commit. The screen says what will follow.
+3. **It pushes** exactly that commit to `base`, and updates your checkout.
+4. **It deploys** from a fresh copy of that commit, never from your working folder. In quiet hours it waits.
+
+- If the branch on GitHub has moved meanwhile, it stops. The mix of both was never tested or approved.
+- If something newer is on the branch when the wait is over, it does not deploy.
+- Your deploy script counts as a protected file: a change to it needs a second yes.
+- `ccloop ship <run>` continues after a failure or a stop. Finished parts are not repeated.
+- It does not roll back. To undo a change, revert it and ship that.
+
 ## Watch it work
 
 ```bash
@@ -85,7 +111,7 @@ ccloop board --demo    # a sample run, free and offline
 ![The board: a small railway with a station for each step. The change rides a wagon from the first tests to your gate, and back round a loop when something has to be fixed.](docs/board.png)
 
 - **The wagon is the change.** A red flag is a problem that is still open. A signal turns green when that check has passed.
-- **The gate at the end is yours.** It lifts only when you approve, and the track ends there: nothing is merged or deployed.
+- **The gate at the end is yours.** It lifts only when you approve.
 - **Replay** plays a run again from the start. Below it: what happened, what the agents said to each other, the change, the plan and the limits used.
 - **When it is your turn,** a sheet shows the checks, the files and what to look out for. When the agents disagree, you see both sides next to each other.
 - **It only shows.** It answers this computer only, needs the key in the address it prints, and has nothing that changes a run. You decide in the terminal.
@@ -107,7 +133,7 @@ ccloop board --demo    # a sample run, free and offline
 - **Your approval is for one commit id.** It needs a terminal and the commit typed in, and is refused inside Claude Code or Codex.
 - **Protected files** are pointed out and need a second yes. **Forbidden files** (`.env`, keys, agent settings, anything you list) are thrown away.
 - **Limits:** rounds, calls, minutes, Claude dollars and size of the change.
-- **It never merges, pushes or deploys.**
+- **Nothing is merged, pushed or deployed without your approval,** and nothing at all unless you switch it on (see below). The agents can do none of it.
 
 ## What this does not protect against
 

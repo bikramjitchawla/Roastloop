@@ -32,6 +32,13 @@ def next_steps(run) -> list[str]:
                 f"Or turn it down: `ccloop reject {i} --why \"...\"`"]
     if s["status"] == "approved":
         repo, branch = s["project"]["repo"], s["branch"]
+        if s["project"].get("ship", {}).get("push"):
+            done = s.get("ship") or {}
+            want = bool(s["project"]["ship"]["deploy"])
+            out = [f"Pushed: {done['pushed'][:8]}"] if done.get("pushed") else []
+            out += [f"Deployed: {done['deployed'][:8]}"] if done.get("deployed") else []
+            out += [f"Not finished: {done['problem']}"] if done.get("problem") else []
+            return out if done.get("pushed") and (done.get("deployed") or not want) else [*out, f"Push and deploy it: `ccloop ship {i}`" if want else f"Push it: `ccloop ship {i}`"]
         return [f"Bring it into your checkout: `git -C \"{repo}\" fetch \"{run.folder / 'repo.git'}\" {branch}:{branch}`",
                 f"Open a pull request from it: `git -C \"{repo}\" push -u origin {branch}`",
                 f"Before you deploy, confirm the commit: `ccloop check {i} --commit <commit>`",

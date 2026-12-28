@@ -168,7 +168,9 @@ def forbidden(changes: list[Change], project: Project) -> list[str]:
 
 
 def protected(changes: list[Change], project: Project) -> list[str]:
-    rules = (*ALWAYS_PROTECTED, *project.protected)
+    # What you run on your computer to deploy, with your keys, is never just another file.
+    own = [x.removeprefix("./") for x in project.ship.deploy if not x.startswith(("/", "~", "-"))]
+    rules = (*ALWAYS_PROTECTED, *project.protected, *own)
     return sorted(c.path for c in changes if matches(c.path, rules) or c.lines < 0)
 
 

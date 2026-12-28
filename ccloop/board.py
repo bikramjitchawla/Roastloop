@@ -16,7 +16,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
-from . import controller, models, report, store
+from . import controller, models, report, ship, store
 from .config import Project
 from .gitops import GitError, Workspace
 
@@ -101,6 +101,14 @@ def frames(run) -> list[dict]:
                 passed={"verify": True, "review": True})
         elif kind == "approved":
             add(e, f"You approved {d['commit'][:8]}", station="you", who="", mood="done", open=0)
+        elif kind == "pushed":
+            add(e, f"Pushed to {d['branch']}", d["commit"][:8], station="you", who="", mood="done")
+        elif kind == "deploy_waits":
+            add(e, f"The deploy waits until {d['until'][11:16]}", "These are the quiet hours you set", station="you", who="", mood="done")
+        elif kind == "deployed":
+            add(e, "Deployed" if d["ok"] else "The deploy failed", d["commit"][:8], station="you", who="", mood="done")
+        elif kind == "ship_stopped":
+            add(e, "Shipping stopped", d["reason"], station="you", who="", mood="done")
         elif kind == "rejected":
             add(e, "You turned the change down", d.get("reason", ""), who="", mood="bad")
     return out
@@ -120,6 +128,17 @@ def _agent_answer(run, e: dict, now: dict, add) -> None:
         what = "plan" if place == "design_review" else "change"
         add(e, f"Codex found {_plural(left, 'problem')} in the {what}" if left else f"Codex approved the {what}", value.get("summary", ""),
             station=place, who="codex", open=left, mood="bad" if left else "good", passed={place: not left})
+
+
+def _shipped(s: dict) -> str:
+    done, wanted = s.get("ship") or {}, s["project"].get("ship") or {}
+    if done.get("problem"):
+        return "You approved it, but shipping stopped"
+    if done.get("deployed"):
+        return "Approved, pushed and deployed"
+    if done.get("pushed"):
+        return "Approved and pushed. The deploy is still to come" if wanted.get("deploy") else "Approved and pushed"
+    return "You approved it. Next it is pushed" if wanted.get("push") else f"You approved {s['head'][:8]}. Nothing was merged or deployed"
 
 
 def _live(run, silent: float) -> dict:
@@ -146,13 +165,13 @@ def _live(run, silent: float) -> dict:
             text, who, mood = "Nothing has happened for a while. The run may have been cut off", "", "bad"
     else:
         text = {"ready": "Ready for you. Read the change, then approve it", "needs_you": "This run needs you",
-                "approved": f"You approved {s['head'][:8]}. Nothing was merged or deployed", "rejected": "You turned this change down",
+                "approved": _shipped(s), "rejected": "You turned this change down",
                 "stopped": "Stopped. It can continue where it left off", "failed": "This run failed"}.get(s["status"], s["status"])
         mood = {"approved": "done", "failed": "bad", "rejected": "bad"}.get(s["status"], "you")
         if s["status"] in ("ready", "approved"):
             station = "you"
     return {"station": station, "who": who, "open": n, "commit": commit, "mood": mood, "text": report.clean(text),
-            "detail": report.clean(s["reason"] if s["status"] in ("needs_you", "failed", "rejected") else ""),
+            "detail": report.clean(s["reason"] if s["status"] in ("needs_you", "failed", "rejected") else (s.get("ship") or {}).get("problem", "")),
             "passed": {"baseline": bool(s["verified"]), "design_review": s["stage"] not in ("baseline", "design", "design_review"),
                        "verify": bool(commit) and s["verified"] == s["head"],
                        "review": bool(commit) and s["reviewed"] == s["head"] and not n}}
@@ -201,7 +220,7 @@ def gate(run) -> dict | None:
                             {"name": "Codex", "text": f"reviewed {s['head'][:8]}", "ok": s["reviewed"] == s["head"]},
                             {"name": "Problems", "text": "none left open", "ok": not any(
                                 f["severity"] == "blocking" and f["status"] in controller.PENDING for f in s["findings"])}],
-                 "notes": notes, "size": f"{_plural(n, 'file')}, {_plural(sum(max(c.lines, 0) for c in marked['changes']), 'line')}",
+                 "notes": notes, "after": [report.clean(x) for x in ship.plan(Project.from_dict(s["project"]))] if s["status"] == "ready" else [], "size": f"{_plural(n, 'file')}, {_plural(sum(max(c.lines, 0) for c in marked['changes']), 'line')}",
                  "files": [{"path": report.clean(c.path), "what": report.gitops_kind(c), "protected": c.path in marked["protected"], "test": c.path in marked["tests"]}
                            for c in marked["changes"]],
                  "approve": f"ccloop approve {s['id']}", "reject": f"ccloop reject {s['id']} --why \"...\""}
