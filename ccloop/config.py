@@ -1,4 +1,5 @@
 """Project settings: one TOML file per project. Unknown keys are errors, so a typo cannot drop a guardrail."""
+import re
 import tomllib
 from dataclasses import asdict, dataclass, field, fields
 from pathlib import Path
@@ -8,6 +9,9 @@ ALWAYS_FORBIDDEN = (".env", "*/.env", "*.pem", "*.key", ".git", ".git/*", "*/.gi
                     ".claude/*", "*/.claude/*", ".codex/*", "*/.codex/*", ".mcp.json", "*/.mcp.json")
 # Allowed, but always pointed out to you and confirmed separately.
 ALWAYS_PROTECTED = ("agents.md", "*/agents.md", "claude.md", "*/claude.md", ".github/*")
+
+
+EFFORTS = ("low", "medium", "high", "xhigh", "max")
 
 
 class ConfigError(Exception):
@@ -30,14 +34,16 @@ class Limits:
 @dataclass
 class Claude:
     command: list[str] = field(default_factory=lambda: ["claude"])
-    design_model: str = "fable"
-    build_model: str = "opus"
+    design_model: str = "claude-opus-5-6"
+    build_model: str = "claude-opus-5-6"
+    effort: str = "medium"          # how hard it thinks; empty: Claude Code's own default
 
 
 @dataclass
 class Codex:
     command: list[str] = field(default_factory=lambda: ["codex"])
-    model: str = ""                 # empty: Codex's own default
+    model: str = "gpt-6.3-astra"    # empty: Codex's own default
+    effort: str = "medium"          # empty: the model's own default
 
 
 @dataclass
@@ -85,6 +91,13 @@ class Project:
             raise ConfigError('verify.isolation must be "container" or "none"')
         if self.verify.isolation == "container" and not self.verify.image:
             raise ConfigError("verify.image is needed when verify.isolation is \"container\"")
+        for name in (self.claude.design_model, self.claude.build_model, self.claude.effort, self.codex.model, self.codex.effort):
+            if not isinstance(name, str) or not re.fullmatch(r"([A-Za-z0-9][A-Za-z0-9._:/\[\]-]*)?", name):
+                raise ConfigError(f"not a model or effort name: {name!r}")
+        if not self.claude.design_model or not self.claude.build_model:
+            raise ConfigError("claude.design_model and claude.build_model are needed")
+        if self.claude.effort and self.claude.effort not in EFFORTS:
+            raise ConfigError(f"claude.effort must be one of {', '.join(EFFORTS)}")
         for f in fields(self.limits):
             value = getattr(self.limits, f.name)
             if isinstance(value, bool) or not isinstance(value, (int, float)) or value < 0:

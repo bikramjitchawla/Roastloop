@@ -86,3 +86,23 @@ def test_a_failed_sandbox_check_and_a_half_written_log_can_be_shown(lab, steps, 
         f.write('{"n": 99, "ki')
     status, text, _ = web(f"/api/run?id={lab.s['id']}")
     assert status == 200 and "no agent was started" in text
+
+
+def test_the_sheet_at_your_gate_shows_what_approve_checks(lab, steps, web):
+    lab.start(steps, 'protected = ["stats.py"]')
+    ask = lambda: json.loads(web(f"/api/run?id={lab.s['id']}")[1])["gate"]
+    g = ask()
+    assert g["outcome"] == "ready" and g["problems"] == [] and all(c["ok"] for c in g["checks"]) and len(g["checks"]) == 3
+    assert [(f["path"], f["protected"], f["test"]) for f in g["files"]] == [("stats.py", True, False), ("test_stats.py", False, True)]
+    assert len(g["notes"]) == 2 and g["approve"] == f"ccloop approve {lab.s['id']}"
+    board._gates.clear()
+    (lab.run.folder / "brief.md").write_text("something else")
+    assert any("brief.md was changed" in p for p in ask()["problems"])
+
+
+def test_a_disagreement_shows_both_sides(lab, steps, web):
+    steps["claude"][2] = {"answer": {"summary": "", "responses": [{"id": "C1", "action": "disputed", "explanation": "Only lists are passed", "evidence": "app.py"}]}}
+    steps["codex"][2] = {"answer": {"verdict": "changes", "summary": "", "findings": [], "previous": [{"id": "C1", "status": "open", "reason": "A tuple is a sequence"}]}}
+    assert lab.start(steps) == "needs_you"
+    (choice,) = json.loads(web(f"/api/run?id={lab.s['id']}")[1])["choices"]
+    assert choice["claude"].startswith("Only lists") and choice["codex"].startswith("A tuple") and choice["fix"].endswith("C1 fix") and choice["drop"].endswith("C1 drop")

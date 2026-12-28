@@ -21,12 +21,15 @@ call_minutes = 20
 verify_minutes = 10
 diff_lines = 400
 
+# `ccloop models` shows and changes these.
 [claude]
-design_model = "fable"       # investigates and plans
-build_model = "opus"         # writes the change
+design_model = "claude-opus-5-6"   # investigates and plans
+build_model = "claude-opus-5-6"    # writes the change
+effort = "medium"                  # low, medium, high, xhigh or max
 
 [codex]
-model = ""                   # empty: whatever your Codex uses by default
+model = "gpt-6.3-astra"            # reviews the plan and the change; empty: Codex's own default
+effort = "medium"
 
 [verify]
 isolation = "container"      # no network, no credentials, only a copy of the commit

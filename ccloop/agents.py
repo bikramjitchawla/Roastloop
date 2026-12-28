@@ -29,7 +29,7 @@ class Answer:
 
 def claude_command(project: Project, schema: dict, edit: bool, model: str, usd: float) -> list[str]:
     return [*project.claude.command, "-p", "--output-format", "json", "--json-schema", json.dumps(schema),
-            "--model", model,
+            "--model", model, *(["--effort", project.claude.effort] if project.claude.effort else []),
             "--tools", "Read,Grep,Glob,Edit,Write" if edit else "Read,Grep,Glob",
             "--permission-mode", "acceptEdits" if edit else "dontAsk", "--permission-prompts", "none",
             "--disallowedTools", *private.claude_rules(private.paths(project)),
@@ -39,6 +39,8 @@ def claude_command(project: Project, schema: dict, edit: bool, model: str, usd: 
 
 def codex_command(project: Project, schema_file: Path, answer_file: Path, workspace: Path) -> list[str]:
     model = ["--model", project.codex.model] if project.codex.model else []
+    if project.codex.effort:
+        model += ["-c", f"model_reasoning_effort={json.dumps(project.codex.effort)}"]
     # No `--sandbox read-only` here: it would switch the private folders off. The settings below are that same
     # sandbox plus those folders, and `private.check` proves both before any agent starts.
     return [*project.codex.command, "exec", *private.codex_settings(private.paths(project)),
