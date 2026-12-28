@@ -47,6 +47,7 @@ ccloop start myapp --brief example     # a file in the project's briefs/ folder
 | Command | What it does |
 |---|---|
 | `ccloop status [run]` | All runs, or one run's report |
+| `ccloop board` | Watch the work in your browser |
 | `ccloop diff <run>` | The change |
 | `ccloop approve <run>` / `reject <run>` | Your decision |
 | `ccloop rule <run> C1 fix` (or `drop`) | Settle a finding the agents disagree on |
@@ -57,6 +58,20 @@ ccloop start myapp --brief example     # a file in the project's briefs/ folder
 | `ccloop audit <run>` | The event log, and whether anything was altered |
 
 - `touch ~/.ccloop/STOP` stops every run. Delete the file to allow them again.
+
+## Watch it work
+
+```bash
+ccloop board           # your runs
+ccloop board --demo    # a sample run, free and offline
+```
+
+![The board: a small railway with a station for each step. The change rides a wagon from the first tests to your gate, and back round a loop when something has to be fixed.](docs/board.png)
+
+- **The wagon is the change.** A red flag is a problem that is still open. A signal turns green when that check has passed.
+- **The gate at the end is yours.** It lifts only when you approve, and the track ends there: nothing is merged or deployed.
+- **Replay** plays a run again from the start. Below it: what happened, what the agents said to each other, the change, the plan and the limits used.
+- **It only shows.** It answers this computer only, needs the key in the address it prints, and has nothing that changes a run. You decide in the terminal.
 
 ## What the script enforces
 
@@ -95,6 +110,7 @@ ccloop start myapp --brief example     # a file in the project's briefs/ folder
 - `~/.ccloop/projects/<name>/`: settings, the context both agents share, and briefs
 - `ccloop/roles/`: what each role is told
 - `ccloop/controller.py`: the referee
+- `ccloop/board.py`, `ccloop/board_page/`: the board
 
 ## Shared instructions
 

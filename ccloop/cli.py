@@ -275,6 +275,11 @@ def cmd_doctor(a) -> int:
     return 0 if ok else 1
 
 
+def cmd_board(a) -> int:
+    from . import board
+    return board.serve(a.port, not a.no_open, a.demo)
+
+
 def cmd_demo(a) -> int:
     from .demo import prepare
     return work(prepare())
@@ -302,6 +307,9 @@ def parser() -> argparse.ArgumentParser:
     add("start", cmd_start, "Start a run", project, repo, (["--brief"], {"help": "a brief file, or its name in the project's briefs/"}),
         (["--ask"], {"help": "what you want, in one line"}), (["--done"], {"action": "append", "help": "a point that must be true at the end (repeat it)"}))
     add("status", cmd_status, "List the runs, or show one", (["run"], {"nargs": "?"}))
+    add("board", cmd_board, "Watch the work in your browser (it only shows, it cannot decide)",
+        (["--port"], {"type": int, "default": 5299}), (["--no-open"], {"action": "store_true", "help": "print the address, open nothing"}),
+        (["--demo"], {"action": "store_true", "help": "show the stand-in run instead of yours: free and offline"}))
     add("diff", cmd_diff, "Show the change", run)
     add("stop", cmd_stop, "Stop a run safely", run)
     add("resume", cmd_resume, "Continue after a stop, a crash, a failure or your decision", run)
