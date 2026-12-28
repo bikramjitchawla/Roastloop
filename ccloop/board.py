@@ -1,0 +1,275 @@
+"""`ccloop board`: a page on this computer that shows the work as it happens. It can only look.
+
+It never writes to a run, takes no decisions and has no address that changes anything: approving stays a thing you
+do in a terminal. It answers this computer only, and only a page that knows the key in the address it printed,
+because a run's files are readable by you alone and must not become readable by every program or user here.
+"""
+import hmac
+import json
+import os
+import secrets
+import tempfile
+import threading
+import time
+import webbrowser
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import parse_qs, urlsplit
+
+from . import controller, report, store
+from .gitops import GitError, Workspace
+
+PAGE = Path(__file__).parent / "board_page"
+FILES = {"/": ("index.html", "text/html"), "/board.css": ("board.css", "text/css"), "/board.js": ("board.js", "text/javascript")}
+STATIONS = ("baseline", "design", "design_review", "build", "verify", "review", "you")
+MAX_DIFF = 300_000
+
+
+def _plural(n: int, word: str) -> str:
+    return f"{n} {word}{'' if n == 1 else 's'}"
+
+
+def read_events(run) -> list[dict]:
+    """Like Run.events, but a line that is being written right now is simply not there yet."""
+    try:
+        text = (run.folder / "events.jsonl").read_text(encoding="utf-8")
+    except OSError:
+        return []
+    out = []
+    for line in text.split("\n")[:-1]:
+        try:
+            out.append(json.loads(line))
+        except ValueError:
+            break
+    return out
+
+
+def _answer(run, step: str) -> dict:
+    try:
+        value = json.loads((run.folder / "steps" / Path(step).name / "answer.json").read_text(encoding="utf-8"))
+        return value if isinstance(value, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def frames(run) -> list[dict]:
+    """The run as a list of moments, told from the event log: what the page lists and replays."""
+    out = []
+    now = {"station": "baseline", "who": "", "open": 0, "commit": "", "mood": "work",
+           "passed": {"baseline": False, "design_review": False, "verify": False, "review": False}}
+
+    def add(event, text, detail="", **change):
+        passed = change.pop("passed", {})
+        now.update(change)
+        now["passed"] = {**now["passed"], **passed}
+        out.append({**now, "at": event["at"], "text": report.clean(text), "detail": report.clean(detail)})
+
+    for e in read_events(run):
+        kind, d = e["kind"], e["data"]
+        if kind == "created":
+            add(e, "You started the run", d.get("title", ""))
+        elif kind == "sandbox_check" and not d["ok"]:
+            add(e, "The sandbox check failed, so no agent was started", "; ".join(d["problems"]), mood="bad", who="")
+        elif kind == "checks":
+            first = d["step"].endswith("baseline")
+            place = "baseline" if first else "verify"
+            text = ("The tests pass before any change" if first else "The tests pass") if d["ok"] else (
+                "The tests already fail before any change" if first else "The tests fail")
+            add(e, text, station=place, who="", mood="good" if d["ok"] else "bad", passed={place: d["ok"]})
+        elif kind == "answer":
+            _agent_answer(run, e, now, add)
+        elif kind == "commit":
+            again = now["commit"] != ""
+            add(e, f"Claude {'fixed it, in' if again else 'made the change, in'} {_plural(len(d['files']), 'file')}", ", ".join(d["files"]),
+                station="build", who="claude", commit=d["commit"][:8], mood="work", passed={"verify": False, "review": False})
+        elif kind in ("change_refused", "secret_refused"):
+            add(e, "The change was thrown away", "; ".join(d["problems"]), station="build", mood="bad")
+        elif kind == "ruling":
+            dropped = d["decision"] == "drop"
+            add(e, f"You decided: {d['finding']} {'is not a problem' if dropped else 'must be fixed'}", d.get("note", ""),
+                open=max(0, now["open"] - dropped), mood="you")
+        elif kind == "owner_note":
+            add(e, "You answered", d["text"], mood="you")
+        elif kind == "limits_raised":
+            add(e, "You raised a limit", mood="you")
+        elif kind in ("needs_you", "failed", "stopped"):
+            text = {"needs_you": "The run needs you", "failed": "The run failed", "stopped": "The run was stopped"}[kind]
+            add(e, text, d.get("reason", ""), who="", mood="bad" if kind == "failed" else "you")
+        elif kind == "ready":
+            add(e, "Tested and reviewed. It waits at your gate", d.get("reason", ""), station="you", who="", mood="you", open=0,
+                passed={"verify": True, "review": True})
+        elif kind == "approved":
+            add(e, f"You approved {d['commit'][:8]}", station="you", who="", mood="done", open=0)
+        elif kind == "rejected":
+            add(e, "You turned the change down", d.get("reason", ""), who="", mood="bad")
+    return out
+
+
+def _agent_answer(run, e: dict, now: dict, add) -> None:
+    d, value = e["data"], _answer(run, e["data"]["step"])
+    name = {"claude": "Claude", "codex": "Codex"}.get(d["agent"], d["agent"])
+    place = {"architect": "design", "design_reviewer": "design_review", "developer": "build", "reviewer": "review"}.get(d["role"], now["station"])
+    if not d["ok"]:
+        add(e, f"{name} gave no usable answer", "; ".join(d["problems"]), station=place, who=d["agent"], mood="bad")
+    elif d["role"] == "architect":
+        add(e, "Claude wrote the plan" if not now["open"] else "Claude revised the plan", value.get("approach", ""),
+            station=place, who="claude", mood="work")
+    elif place in ("design_review", "review"):
+        left = sum(f.get("severity") == "blocking" for f in value.get("findings", [])) + sum(p.get("status") == "open" for p in value.get("previous", []))
+        what = "plan" if place == "design_review" else "change"
+        add(e, f"Codex found {_plural(left, 'problem')} in the {what}" if left else f"Codex approved the {what}", value.get("summary", ""),
+            station=place, who="codex", open=left, mood="bad" if left else "good", passed={place: not left})
+
+
+def _live(run, silent: float) -> dict:
+    """What is happening right now, in one sentence."""
+    s = run.state
+    pending = [f for f in s["findings"] if f["severity"] == "blocking" and f["status"] in controller.PENDING]
+    commit = s["head"][:8] if s["head"] != s["base"] else ""
+    n, who, mood = len(pending), "", "work"
+    station = "you" if s["stage"] == "settled" else s["stage"]
+    if s["status"] == "running":
+        plan = [f for f in pending if f["about"] == "design"]
+        code = [f for f in pending if f["about"] == "code"]
+        who, text = {
+            "baseline": ("", "Running your tests before any change"),
+            "design": ("claude", "Claude is revising the plan" if plan else "Claude is planning the change"),
+            "design_review": ("codex", "Codex is checking the plan"),
+            "build": ("claude", f"Claude is fixing {_plural(len(code), 'problem')}" if code else
+                      "Claude is fixing the failing tests" if s["test_log"] else "Claude is building the change"),
+            "verify": ("", f"Running the tests on {commit}"),
+            "review": ("codex", "Codex is reviewing the change"),
+            "settled": ("", "Finishing up")}[s["stage"]]
+        limits = s["project"]["limits"]
+        if silent > 60 * (max(limits["call_minutes"], limits["verify_minutes"]) + 2):
+            text, who, mood = "Nothing has happened for a while. The run may have been cut off", "", "bad"
+    else:
+        text = {"ready": "Ready for you. Read the change, then approve it", "needs_you": "This run needs you",
+                "approved": f"You approved {s['head'][:8]}. Nothing was merged or deployed", "rejected": "You turned this change down",
+                "stopped": "Stopped. It can continue where it left off", "failed": "This run failed"}.get(s["status"], s["status"])
+        mood = {"approved": "done", "failed": "bad", "rejected": "bad"}.get(s["status"], "you")
+        if s["status"] in ("ready", "approved"):
+            station = "you"
+    return {"station": station, "who": who, "open": n, "commit": commit, "mood": mood, "text": report.clean(text),
+            "detail": report.clean(s["reason"] if s["status"] in ("needs_you", "failed", "rejected") else ""),
+            "passed": {"baseline": bool(s["verified"]), "design_review": s["stage"] not in ("baseline", "design", "design_review"),
+                       "verify": bool(commit) and s["verified"] == s["head"],
+                       "review": bool(commit) and s["reviewed"] == s["head"] and not n}}
+
+
+def row(run) -> dict:
+    s = run.state
+    return {"id": s["id"], "title": report.clean(s["title"]), "project": s["project"]["name"], "status": s["status"],
+            "station": "you" if s["status"] in ("ready", "approved") or s["stage"] == "settled" else s["stage"], "created": s["created"]}
+
+
+def detail(run) -> dict:
+    s, limits = run.state, run.state["project"]["limits"]
+    past = frames(run)
+    marks = [p.stat().st_mtime for p in (run.folder / "state.json", run.folder / "events.jsonl", *run.folder.glob("steps/*")) if p.exists()]
+    since = max(marks, default=time.time())
+    steps = report.next_steps(run) if s["status"] != "running" else []
+    text = lambda v: [report.clean(x) for x in v] if isinstance(v, list) else report.clean(v)
+    return {**row(run), "live": _live(run, time.time() - since), "since": since, "frames": past, "next": steps,
+            "plan": {k: text(v) for k, v in (s["design"] or {}).items()},
+            "findings": [{**{k: report.clean(f[k]) for k in ("id", "title", "detail", "evidence", "file", "line", "severity", "status", "about")},
+                          "history": [{"by": h["by"], "said": report.clean(h["said"])} for h in f["history"]]} for f in s["findings"]],
+            "limits": [["Agent calls", s["calls"], limits["agent_calls"], ""], ["Claude budget", s["usd"], limits["claude_usd_total"], "$"],
+                       ["Plan rounds", s["design_rounds"], limits["design_rounds"], ""], ["Fix rounds", s["fix_rounds"], limits["fix_rounds"], ""]],
+            "head": s["head"] if s["head"] != s["base"] else ""}
+
+
+def diff(run) -> dict:
+    s = run.state
+    if s["head"] == s["base"]:
+        return {"diff": "", "cut": False}
+    text = report.clean(Workspace(run.folder, s["branch"]).diff(s["base"], s["head"]))
+    return {"diff": text[:MAX_DIFF], "cut": len(text) > MAX_DIFF}
+
+
+class Handler(BaseHTTPRequestHandler):
+    """GET only. There is no other method, so nothing can be changed through it."""
+    server_version, sys_version = "ccloop", ""
+
+    def log_message(self, *args) -> None:
+        pass
+
+    def _send(self, code: int, body: bytes, kind: str) -> None:
+        self.send_response(code)
+        for name, value in (("Content-Type", f"{kind}; charset=utf-8"), ("Content-Length", str(len(body))), ("Cache-Control", "no-store"),
+                            ("X-Content-Type-Options", "nosniff"), ("Referrer-Policy", "no-referrer"),
+                            ("Cross-Origin-Resource-Policy", "same-origin"),
+                            ("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; "
+                                                        "img-src data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")):
+            self.send_header(name, value)
+        self.end_headers()
+        self.wfile.write(body)
+
+    def _json(self, value, code: int = 200) -> None:
+        self._send(code, json.dumps(value, ensure_ascii=False).encode(), "application/json")
+
+    def do_GET(self) -> None:
+        port = self.server.server_address[1]
+        if self.headers.get("Host") not in (f"127.0.0.1:{port}", f"localhost:{port}"):     # a web page posing as this address
+            return self._json({"error": "not this computer"}, 403)
+        url = urlsplit(self.path)
+        if url.path in FILES:
+            name, kind = FILES[url.path]
+            return self._send(200, (PAGE / name).read_bytes(), kind)
+        if not hmac.compare_digest(self.headers.get("X-Board-Key", "").encode(), self.server.key.encode()):
+            return self._json({"error": "wrong key: open the address that `ccloop board` printed"}, 403)
+        try:
+            if url.path == "/api/runs":
+                return self._json([row(r) for r in reversed(store.runs())])
+            wanted = parse_qs(url.query).get("id", [""])[0]
+            run = next((r for r in store.runs() if r.state["id"] == wanted), None)
+            if run and url.path in ("/api/run", "/api/diff"):
+                return self._json(detail(run) if url.path == "/api/run" else diff(run))
+        except (OSError, ValueError, KeyError, GitError, store.RunError) as e:
+            return self._json({"error": f"this run could not be read: {type(e).__name__}"}, 500)
+        return self._json({"error": "not found"}, 404)
+
+
+def server(port: int) -> ThreadingHTTPServer:
+    s = ThreadingHTTPServer(("127.0.0.1", port), Handler)
+    s.daemon_threads = True
+    s.key = secrets.token_urlsafe(24)
+    return s
+
+
+def address(s) -> str:
+    """The key is behind the `#`, which a browser never sends anywhere."""
+    return f"http://127.0.0.1:{s.server_address[1]}/#{s.key}"
+
+
+def serve(port: int, show: bool, demo: bool) -> int:
+    folder = tempfile.TemporaryDirectory(prefix="ccloop-board-") if demo else None
+    if folder:
+        os.environ["CCLOOP_HOME"] = folder.name
+    try:
+        s = server(port)
+    except OSError as e:
+        raise store.RunError(f"port {port} cannot be used ({e.strerror}): is a board already open? Try --port {port + 1}") from None
+    if demo:
+        threading.Thread(target=_demo, daemon=True).start()
+    print(f"- The board: {address(s)}\n- It only shows. Decisions stay in the terminal.\n- Ctrl+C closes it; runs go on.", flush=True)
+    if show:
+        webbrowser.open(address(s))
+    try:
+        s.serve_forever()
+    except KeyboardInterrupt:
+        print()
+    finally:
+        s.server_close()
+        if folder:
+            folder.cleanup()
+    return 0
+
+
+def _demo() -> None:
+    """The stand-in run from `ccloop demo`, slowed down so that it can be watched."""
+    from . import demo as sample
+    steps = sample.scenario()
+    for answer in (*steps["claude"], *steps["codex"]):
+        answer["sleep"] = 5
+    controller.Controller(sample.prepare(steps), lambda text: None).advance()
