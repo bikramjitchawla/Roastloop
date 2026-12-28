@@ -101,6 +101,29 @@ Then your one approval sets off the rest. ccloop does it, not an agent:
 - `ccloop ship <run>` continues after a failure or a stop. Finished parts are not repeated.
 - It does not roll back. To undo a change, revert it and ship that.
 
+## Let small changes pass without you
+
+Off by default. You write the rules in the project's `project.toml`:
+
+```toml
+[auto]
+approve = true
+files = ["README.md", "docs/*"]
+max_lines = 60
+deploy = false
+```
+
+A finished change passes by itself only if **all** of this is true. Otherwise it comes to you, with the reason:
+
+- The tests passed and Codex approved it, on that exact commit.
+- It only touches files on your list. New tests, and tests that only gain lines, are fine too, unless a line can switch a test off.
+- No protected file, no deleted file, nothing that can be run as a program, and not above `max_lines`.
+- Claude and Codex did not argue about it.
+
+- With `[ship]` on, such a change is pushed by itself. It is deployed by itself only with `deploy = true`.
+- The log and the board say whether you or your rules approved a change.
+- **What you give up:** nobody but the two agents has read such a change. Keep the list to files that cannot do harm.
+
 ## Watch it work
 
 ```bash
@@ -130,10 +153,10 @@ ccloop board --demo    # a sample run, free and offline
 - **Codex's approval counts only** when nothing blocking is open on the same commit that passed the tests.
 - **A finding that Claude disputes and Codex keeps open goes to you,** with both sides.
 - **Commits are in your name,** the one in your git settings (`git config user.name`). The message names the run, and the run's log says which agent did what.
-- **Your approval is for one commit id.** It needs a terminal and the commit typed in, and is refused inside Claude Code or Codex.
+- **An approval is for one commit id.** Yours needs a terminal and the commit typed in, and is refused inside Claude Code or Codex.
 - **Protected files** are pointed out and need a second yes. **Forbidden files** (`.env`, keys, agent settings, anything you list) are thrown away.
 - **Limits:** rounds, calls, minutes, Claude dollars and size of the change.
-- **Nothing is merged, pushed or deployed without your approval,** and nothing at all unless you switch it on (see below). The agents can do none of it.
+- **Nothing is merged, pushed or deployed without your approval, or that of the rules you wrote,** and nothing at all unless you switch it on. The agents can do none of it.
 
 ## What this does not protect against
 

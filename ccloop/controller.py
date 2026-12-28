@@ -473,8 +473,9 @@ def blockers(run: Run) -> list[str]:
     return out + run.audit()
 
 
-def approve(run: Run, commit: str) -> dict:
-    """Bind your approval to one full commit id. The caller has already made sure that you are a person."""
+def approve(run: Run, commit: str, by: str = "you") -> dict:
+    """Bind the approval to one full commit id. The caller has already made sure that you are a person, or, with
+    by="rules", that the change passes the rules you wrote (`by_rules` below is the only such caller)."""
     with run.lock():
         run.reload()
         problems = blockers(run)
@@ -484,12 +485,26 @@ def approve(run: Run, commit: str) -> dict:
             raise RunError("not approved: " + "; ".join(problems))
         ws = Workspace(run.folder, run.state["branch"])
         tree = ws.git("rev-parse", f"{commit}^{{tree}}").strip()
-        event = run.event("approved", commit=commit, tree=tree, base=run.state["base"])
-        run.state.update(status="approved", reason=f"you approved {commit[:8]}", reason_code="approved",
-                         approval={"commit": commit, "tree": tree, "base": run.state["base"], "at": event["at"], "log": event["hash"]})
+        event = run.event("approved", commit=commit, tree=tree, base=run.state["base"], by=by)
+        run.state.update(status="approved", reason=f"{'you approved' if by == 'you' else 'your rules approved'} {commit[:8]}", reason_code="approved",
+                         approval={"commit": commit, "tree": tree, "base": run.state["base"], "at": event["at"], "log": event["hash"], "by": by})
         run.save()
         report.write(run, ws)
         return run.state["approval"]
+
+
+def by_rules(run: Run) -> list[str]:
+    """Approve a finished run when your rules allow it. Returns why not, or an empty list when it is approved."""
+    from . import rules
+    run.reload()
+    reasons = rules.why_you(run)
+    if not reasons:
+        approve(run, run.state["head"], by="rules")
+    elif Project.from_dict(run.state["project"]).auto.approve:
+        with run.lock():
+            run.reload()
+            run.event("needs_your_approval", reasons=reasons)
+    return reasons
 
 
 def _needs_you(run: Run) -> None:

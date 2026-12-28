@@ -264,7 +264,7 @@ function showSheet() {
   $('sheet').className = same ? 'again' : 'first'
   $('sheet').replaceChildren(
     make('div', { class: 'papers' },
-      make('h2', { id: 'sheet-title' }, decided ? `Your decision on ${g.commit}` : ok ? 'It is your turn' : 'This cannot be approved'),
+      make('h2', { id: 'sheet-title' }, decided ? (g.by === 'rules' ? `${g.commit} did not need you` : `Your decision on ${g.commit}`) : ok ? 'It is your turn' : 'This cannot be approved'),
       make('ul', { class: 'checks' }, ...g.checks.map((c) => make('li', {}, c.ok ? tick() : cross(), make('span', {}, make('b', {}, c.name), ` ${c.ok ? c.text : 'not done for this commit'}`))),
         ...g.problems.map((p) => make('li', {}, cross(), make('span', {}, p)))),
       ...g.notes.map((n) => make('p', { class: 'note' }, n)),
@@ -272,7 +272,7 @@ function showSheet() {
     make('div', { class: 'cargo' }, make('h3', {}, g.size),
       make('ul', {}, ...g.files.slice(0, 12).map((f) => make('li', {}, make('code', {}, f.path), make('span', {}, f.what + (f.protected ? ', protected' : '') + (f.test ? ', existing test' : ''))))),
       g.files.length > 12 && make('p', { class: 'quiet' }, `and ${g.files.length - 12} more`)),
-    decided ? make('p', { class: `stamp ${g.outcome}` }, decided)
+    decided ? make('p', { class: `stamp ${g.outcome} ${g.by}` }, g.by === 'rules' ? 'Within your rules' : decided)
       : make('div', { class: 'decide' }, read, ok && approve, copy(g.reject, 'Copy the turn-down command'), hint))
   if (!decided) steps()
 }

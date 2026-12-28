@@ -70,6 +70,15 @@ class Ship:
 
 
 @dataclass
+class Auto:
+    """Which changes pass without you. None, unless you switch it on."""
+    approve: bool = False
+    files: list[str] = field(default_factory=list)         # only changes to these files (and tests that only gain lines)
+    max_lines: int = 60
+    deploy: bool = False            # may such a change also be deployed? Otherwise it is only pushed
+
+
+@dataclass
 class Project:
     name: str
     repo: str
@@ -85,6 +94,7 @@ class Project:
     codex: Codex = field(default_factory=Codex)
     verify: Verify = field(default_factory=Verify)
     ship: Ship = field(default_factory=Ship)
+    auto: Auto = field(default_factory=Auto)
     folder: str = ""                # where the project file lives
 
     def to_dict(self) -> dict:
@@ -93,7 +103,7 @@ class Project:
     @classmethod
     def from_dict(cls, d: dict) -> "Project":
         d = dict(d)
-        for key, kind in (("limits", Limits), ("claude", Claude), ("codex", Codex), ("verify", Verify), ("ship", Ship)):
+        for key, kind in (("limits", Limits), ("claude", Claude), ("codex", Codex), ("verify", Verify), ("ship", Ship), ("auto", Auto)):
             d[key] = _build(kind, d.get(key, {}), key)
         return _build(cls, d, "project")
 
@@ -111,6 +121,15 @@ class Project:
             raise ConfigError("claude.design_model and claude.build_model are needed")
         if self.claude.effort and self.claude.effort not in EFFORTS:
             raise ConfigError(f"claude.effort must be one of {', '.join(EFFORTS)}")
+        a = self.auto
+        if type(a.approve) is not bool or type(a.deploy) is not bool or not isinstance(a.files, list) or not all(isinstance(x, str) and x for x in a.files):
+            raise ConfigError('auto: `approve` and `deploy` are true or false, and `files` is a list like ["docs/*", "README.md"]')
+        if isinstance(a.max_lines, bool) or not isinstance(a.max_lines, int) or a.max_lines < 1:
+            raise ConfigError("auto.max_lines must be a whole number, 1 or more")
+        if a.approve and not a.files:
+            raise ConfigError("auto.approve needs auto.files: say which files may change without you")
+        if a.approve and any(not x.strip("*?/.") for x in a.files):
+            raise ConfigError("auto.files must name files or folders: a pattern for everything would leave nothing for you to decide")
         s = self.ship
         if type(s.push) is not bool or not isinstance(s.deploy, list) or not all(isinstance(x, str) and x for x in s.deploy):
             raise ConfigError('ship: `push` is true or false, and `deploy` is a list like ["./deploy.sh", "server"]')

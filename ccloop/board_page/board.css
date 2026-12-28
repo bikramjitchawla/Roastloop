@@ -108,6 +108,7 @@ h1 { font-size: clamp(1.6rem, 3.1vw, 2.7rem); line-height: 1.12; font-weight: 70
 #sheet button.main { background: var(--you); border-color: var(--you); color: var(--panel); }
 #sheet button.main:hover { background: var(--ink); border-color: var(--ink); }
 .stamp { position: absolute; right: 30px; bottom: 22px; font-size: clamp(1.7rem, 3.4vw, 2.7rem); line-height: 1; font-weight: 800; padding: 12px 20px; border: 5px solid; border-radius: 6px; transform: rotate(-7deg); background: var(--panel); }
+.stamp.rules { font-size: clamp(1.3rem, 2.2vw, 1.75rem); padding: 9px 15px; }
 .stamp.approved { color: var(--go); } .stamp.rejected { color: var(--stop); }
 /* The papers arrive, each check is marked in turn, then it is up to you. */
 .first { animation: unfold .5s cubic-bezier(.2, .8, .3, 1); }

@@ -130,8 +130,16 @@ def plan(project: Project) -> list[str]:
     return out
 
 
-def ship(run: Run, say=print, sleep=time.sleep) -> None:
-    """Do what is still to be done. Safe to call again: finished parts are not repeated."""
+def held_back(run: Run) -> bool:
+    """Your rules approved this, and they do not let such a change be deployed without you."""
+    p, approval = run.state["project"], run.state.get("approval") or {}
+    return approval.get("by") == "rules" and bool(p["ship"]["deploy"]) and not p["auto"]["deploy"]
+
+
+def ship(run: Run, say=print, sleep=time.sleep, deploy: bool | None = None) -> None:
+    """Do what is still to be done. Safe to call again: finished parts are not repeated.
+
+    `deploy=True` is your own word for a deploy that the rules hold back."""
     with run.lock():
         run.reload()
         project, approval = Project.from_dict(run.state["project"]), run.state.get("approval")
@@ -145,7 +153,9 @@ def ship(run: Run, say=print, sleep=time.sleep) -> None:
         done["problem"] = ""
         try:
             _push(run, project, approval["commit"], done, say)
-            if project.ship.deploy:
+            if project.ship.deploy and held_back(run) and not deploy:
+                say(f"- Not deployed: your rules allow only the push. To deploy it: ccloop ship {run.state['id']}")
+            elif project.ship.deploy:
                 _deploy(run, project, approval["commit"], done, say, sleep)
         except (GitError, RunError) as e:
             done["problem"] = str(e)
