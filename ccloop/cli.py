@@ -68,6 +68,14 @@ def show(run) -> None:
 def work(run) -> int:
     status = Controller(run).advance()
     show(run)
+    if status == "ready" and Project.from_dict(run.state["project"]).auto.approve:
+        if reasons := controller.by_rules(run):
+            print("- This one is for you to decide:\n" + "\n".join(f"  - {report.clean(x)}" for x in reasons))
+        else:
+            print(f"- Your rules approved {run.state['head'][:8]}, so it did not come to you.")
+            if run.state["project"]["ship"]["push"]:
+                ship.ship(run)
+            status = "approved"
     print(f"- Everything is in {run.folder}")
     return {"ready": 0, "approved": 0, "needs_you": 3, "stopped": 4}.get(status, 1)
 
@@ -214,9 +222,12 @@ def cmd_approve(a) -> int:
 
 
 def cmd_ship(a) -> int:
-    """Only an approved run gets anywhere here, so this may run unattended."""
+    """Only an approved run gets anywhere here, so this may run unattended. A deploy that your rules hold back needs you."""
     run = store.find(a.run)
-    ship.ship(run)
+    held = ship.held_back(run)
+    if held:
+        require_person("deploying a change that your rules only allowed to be pushed")
+    ship.ship(run, deploy=True if held else None)
     print("\n".join(f"- {x}" for x in report.next_steps(run)))
     return 0
 

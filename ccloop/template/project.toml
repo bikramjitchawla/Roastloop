@@ -45,3 +45,11 @@ push = false                 # push it to `base` on GitHub, and update your chec
 deploy = []                  # for example ["./deploy.sh", "203.0.113.7", "~/keys/server.pem"]
 quiet = []                   # no deploy in these hours, for example ["Mon-Fri 08:30-16:45"]
 timezone = ""                # for example "Asia/Kolkata"; empty: this computer's
+
+# Which finished changes pass without you. Off until you switch it on. Everything else still comes to you:
+# protected files, deleted files, weakened tests, big changes, and anything the agents argued about.
+[auto]
+approve = false
+files = []                   # only these may change, for example ["docs/*", "README.md"]
+max_lines = 60
+deploy = false               # true: such a change may also be deployed without you

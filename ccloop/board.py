@@ -16,7 +16,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
-from . import controller, models, report, ship, store
+from . import controller, models, report, rules, ship, store
 from .config import Project
 from .gitops import GitError, Workspace
 
@@ -100,7 +100,9 @@ def frames(run) -> list[dict]:
             add(e, "Tested and reviewed. It waits at your gate", d.get("reason", ""), station="you", who="", mood="you", open=0,
                 passed={"verify": True, "review": True})
         elif kind == "approved":
-            add(e, f"You approved {d['commit'][:8]}", station="you", who="", mood="done", open=0)
+            add(e, f"{'Your rules' if d.get('by') == 'rules' else 'You'} approved {d['commit'][:8]}", station="you", who="", mood="done", open=0)
+        elif kind == "needs_your_approval":
+            add(e, "Your rules sent it to you", "; ".join(d["reasons"]), station="you", who="", mood="you")
         elif kind == "pushed":
             add(e, f"Pushed to {d['branch']}", d["commit"][:8], station="you", who="", mood="done")
         elif kind == "deploy_waits":
@@ -138,7 +140,8 @@ def _shipped(s: dict) -> str:
         return "Approved, pushed and deployed"
     if done.get("pushed"):
         return "Approved and pushed. The deploy is still to come" if wanted.get("deploy") else "Approved and pushed"
-    return "You approved it. Next it is pushed" if wanted.get("push") else f"You approved {s['head'][:8]}. Nothing was merged or deployed"
+    who = "Your rules" if (s.get("approval") or {}).get("by") == "rules" else "You"
+    return f"{who} approved it. Next it is pushed" if wanted.get("push") else f"{who} approved {s['head'][:8]}. Nothing was merged or deployed"
 
 
 def _live(run, silent: float) -> dict:
@@ -215,7 +218,9 @@ def gate(run) -> dict | None:
         n = len(marked["changes"])
         notes = [f"{_plural(len(marked['protected']), 'protected file')} in this change: approving asks for a second yes"] if marked["protected"] else []
         notes += [f"{_plural(len(marked['tests']), 'existing test')} edited: check that nothing was made easier"] if marked["tests"] else []
-        value = {"commit": s["head"][:8], "outcome": s["status"], "problems": [report.clean(p) for p in controller.blockers(run)] if s["status"] == "ready" else [],
+        if s["status"] == "ready" and s["project"].get("auto", {}).get("approve"):
+            notes = [f"Why it came to you: {x}" for x in rules.why_you(run)] or notes
+        value = {"commit": s["head"][:8], "outcome": s["status"], "by": (s.get("approval") or {}).get("by", "you"), "problems": [report.clean(p) for p in controller.blockers(run)] if s["status"] == "ready" else [],
                  "checks": [{"name": "Tests", "text": f"passed on {s['head'][:8]}", "ok": s["verified"] == s["head"]},
                             {"name": "Codex", "text": f"reviewed {s['head'][:8]}", "ok": s["reviewed"] == s["head"]},
                             {"name": "Problems", "text": "none left open", "ok": not any(
