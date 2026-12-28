@@ -37,3 +37,11 @@ image = @IMAGE@
 containerfile = "Containerfile"
 image_files = []             # repo files the image build needs, for example ["requirements.txt"]
 commands = [@TEST@]
+
+# What happens by itself after you approve. Off until you switch it on. The agents never do this: ccloop does,
+# with exactly the commit you approved.
+[ship]
+push = false                 # push it to `base` on GitHub, and update your checkout
+deploy = []                  # for example ["./deploy.sh", "203.0.113.7", "~/keys/server.pem"]
+quiet = []                   # no deploy in these hours, for example ["Mon-Fri 08:30-16:45"]
+timezone = ""                # for example "Asia/Kolkata"; empty: this computer's

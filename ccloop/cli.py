@@ -9,7 +9,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from . import __version__, controller, gitops, models, private, process, report, store, verify
+from . import __version__, controller, gitops, models, private, process, report, ship, store, verify
 from .config import ConfigError, Project, load
 from .controller import Controller
 from .gitops import GitError, Workspace
@@ -108,6 +108,8 @@ def cmd_start(a) -> int:
         raise RunError("say what you want: --brief FILE, or --ask \"...\" with at least one --done \"...\"")
     if project.verify.isolation == "container":
         _need_image(project)
+    if note := ship.before_start(project):
+        print(f"- {note}")
     run = controller.create_run(project, brief)
     print(f"- Run {run.state['id']}\n- Working on a private copy of {project.repo} at {run.state['base'][:8]}")
     return work(run)
@@ -196,12 +198,26 @@ def cmd_approve(a) -> int:
     for title, paths in (("Protected files in this change", marked["protected"]), ("Existing tests that were edited", marked["tests"])):
         if paths:
             print(f"- {title}: {', '.join(map(report.clean, paths))}")
+    project = Project.from_dict(run.state["project"])
+    if after := ship.plan(project):
+        print("- Your approval also sets this off, by itself:\n" + "\n".join(f"  - {x}" for x in after))
     if marked["protected"] and input("- Type `protected` to accept the protected files: ").strip() != "protected":
         raise RunError("not approved")
     if input(f"- Type the first 8 characters of the commit to approve it ({commit[:8]}): ").strip() != commit[:8]:
         raise RunError("not approved")
     controller.approve(run, commit)
+    if after:
+        print("- Approved.")
+        return cmd_ship(a)
     print("\n".join(["- Approved.", *[f"- {x}" for x in report.next_steps(run)]]))
+    return 0
+
+
+def cmd_ship(a) -> int:
+    """Only an approved run gets anywhere here, so this may run unattended."""
+    run = store.find(a.run)
+    ship.ship(run)
+    print("\n".join(f"- {x}" for x in report.next_steps(run)))
     return 0
 
 
@@ -347,6 +363,7 @@ def parser() -> argparse.ArgumentParser:
     add("extend", cmd_extend, "Raise a limit for this run only", run, *[([f"--{n}"], {"type": t, "default": t(0)})
         for n, t in (("rounds", int), ("calls", int), ("usd", float), ("lines", int))])
     add("approve", cmd_approve, "Approve one exact commit", run)
+    add("ship", cmd_ship, "Push and deploy an approved run, or continue where that stopped", run)
     add("reject", cmd_reject, "Turn a change down", run, (["--why"], {"default": ""}))
     add("check", cmd_check, "Is this commit the approved one?", run, (["--commit"], {"required": True, "help": "full commit id"}))
     add("audit", cmd_audit, "Show the event log and check that nothing was altered", run)

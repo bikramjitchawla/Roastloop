@@ -3,6 +3,7 @@ import re
 import tomllib
 from dataclasses import asdict, dataclass, field, fields
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 # Never allowed in a change, whatever the project file says. `*` also matches `/`; case is ignored.
 ALWAYS_FORBIDDEN = (".env", "*/.env", "*.pem", "*.key", ".git", ".git/*", "*/.git", "*/.git/*",
@@ -58,6 +59,17 @@ class Verify:
 
 
 @dataclass
+class Ship:
+    """What happens by itself after your approval. Nothing, unless you switch it on."""
+    push: bool = False              # push the approved commit to `base` on the remote, and update your checkout
+    remote: str = "origin"
+    deploy: list[str] = field(default_factory=list)        # run in a fresh copy of the approved commit, after the push
+    quiet: list[str] = field(default_factory=list)         # no deploy in these hours: "Mon-Fri 08:30-16:45"
+    timezone: str = ""              # for `quiet`; empty: this computer's
+    deploy_minutes: float = 10
+
+
+@dataclass
 class Project:
     name: str
     repo: str
@@ -72,6 +84,7 @@ class Project:
     claude: Claude = field(default_factory=Claude)
     codex: Codex = field(default_factory=Codex)
     verify: Verify = field(default_factory=Verify)
+    ship: Ship = field(default_factory=Ship)
     folder: str = ""                # where the project file lives
 
     def to_dict(self) -> dict:
@@ -80,7 +93,7 @@ class Project:
     @classmethod
     def from_dict(cls, d: dict) -> "Project":
         d = dict(d)
-        for key, kind in (("limits", Limits), ("claude", Claude), ("codex", Codex), ("verify", Verify)):
+        for key, kind in (("limits", Limits), ("claude", Claude), ("codex", Codex), ("verify", Verify), ("ship", Ship)):
             d[key] = _build(kind, d.get(key, {}), key)
         return _build(cls, d, "project")
 
@@ -98,6 +111,22 @@ class Project:
             raise ConfigError("claude.design_model and claude.build_model are needed")
         if self.claude.effort and self.claude.effort not in EFFORTS:
             raise ConfigError(f"claude.effort must be one of {', '.join(EFFORTS)}")
+        s = self.ship
+        if type(s.push) is not bool or not isinstance(s.deploy, list) or not all(isinstance(x, str) and x for x in s.deploy):
+            raise ConfigError('ship: `push` is true or false, and `deploy` is a list like ["./deploy.sh", "server"]')
+        if s.deploy and not s.push:
+            raise ConfigError("ship.deploy needs ship.push = true: only what is on the server's branch is deployed")
+        if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._/-]*", str(s.remote)):
+            raise ConfigError("ship.remote is the name of a git remote, such as origin")
+        if s.push and not s.deploy and s.quiet:
+            raise ConfigError("ship.quiet only holds back a deploy, and none is set")
+        from . import ship
+        [ship.parse_quiet(q) for q in s.quiet]
+        if s.timezone:
+            try:
+                ZoneInfo(s.timezone)
+            except (OSError, ValueError, KeyError):
+                raise ConfigError(f"ship.timezone: {s.timezone!r} is not known, write it like \"Asia/Kolkata\"") from None
         for f in fields(self.limits):
             value = getattr(self.limits, f.name)
             if isinstance(value, bool) or not isinstance(value, (int, float)) or value < 0:
