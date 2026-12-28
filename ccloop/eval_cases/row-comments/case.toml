@@ -1,0 +1,17 @@
+kind = "broken caller"
+summary = "read_rows skips comments, with a test."
+
+# Where the bad version is wrong: the file, and a piece of the wrong line.
+bug_file = "rows.py"
+bug_line = "yield line.strip()"
+also = ["report.py"]          # or the caller that breaks
+
+[design]
+problem = "Comment lines are read as rows"
+cause = "The project does not do this yet"
+approach = "Filter them in read_rows"
+files = ["rows.py"]
+tests = ["test_rows.py: comments"]
+risks = []
+out_of_scope = []
+questions = []

@@ -21,7 +21,7 @@ ccloop = "ccloop.cli:main"
 packages = ["ccloop"]
 
 [tool.setuptools.package-data]
-ccloop = ["roles/*.md", "schemas/*.json", "template/*", "board_page/*"]
+ccloop = ["roles/*.md", "schemas/*.json", "template/*", "board_page/*", "eval_cases/**/*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

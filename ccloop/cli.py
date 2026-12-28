@@ -9,7 +9,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from . import __version__, controller, gitops, models, private, process, report, ship, store, verify
+from . import __version__, config, controller, gitops, models, private, process, report, ship, store, verify
 from .config import ConfigError, Project, load
 from .controller import Controller
 from .gitops import GitError, Workspace
@@ -81,7 +81,7 @@ def work(run) -> int:
 
 
 def _wanted_models(a) -> dict:
-    return {k: getattr(a, k) for k in models.KEYS if getattr(a, k)}
+    return {k: getattr(a, k) for k in models.KEYS if getattr(a, k, None)}
 
 
 def cmd_models(a) -> int:
@@ -326,6 +326,38 @@ def cmd_doctor(a) -> int:
     return 0 if ok else 1
 
 
+def cmd_eval(a) -> int:
+    """Measure the reviewer. It uses your Codex plan, so it says how much first and asks."""
+    from . import review_eval
+    if a.history:
+        print(review_eval.history())
+        return 0
+    cases = review_eval.load_cases(Path(a.cases).expanduser() if a.cases else review_eval.CASES)
+    if a.check:
+        wrong = [f"{c.name}: {x}" for c in cases for x in review_eval.prove(c, sys.executable)]
+        print("\n".join(f"- PROBLEM  {x}" for x in wrong) or f"- All {len(cases)} cases are right: their hidden tests tell the good version from the broken one")
+        return 1 if wrong else 0
+    project = load(project_file(a.project)) if a.project else Project(
+        name="eval", repo="/", verify=config.Verify(commands=[["true"]], isolation="none"))
+    codex = models.apply(project, _wanted_models(a)).codex
+    if a.trials < 1 or a.max_reviews < 1:
+        raise ConfigError("--trials and --max-reviews must be 1 or more")
+    probe = Project(name="eval", repo=str(review_eval.results_folder()), codex=codex, private=review_eval.answers(cases))
+    if trouble := models.problem(probe, models.codex_models(probe)):
+        raise ConfigError(trouble)
+    if trouble := private.check(probe):
+        raise ConfigError("; ".join(trouble))
+    n = min(2 * len(cases) * a.trials, a.max_reviews)
+    print(f"- {n} reviews with {codex.model or 'the default model'} at {codex.effort or 'default'} effort. They count towards your Codex plan.\n"
+          "- Claude is not used. Ctrl+C stops it and keeps what is done.")
+    if not a.yes and input("- Type `yes` to start: ").strip().lower() != "yes":
+        raise RunError("not started")
+    out = review_eval.run_eval(codex, cases, a.trials, a.max_reviews)
+    print(review_eval.text(out))
+    print(f"\n- Everything Codex said: {out['path']}\n- Earlier results: ccloop eval --history")
+    return 0 if out["results"] else 1
+
+
 def cmd_board(a) -> int:
     from . import board
     return board.serve(a.port, not a.no_open, a.demo)
@@ -353,6 +385,13 @@ def parser() -> argparse.ArgumentParser:
     models_for = [([f"--{n}"], {"help": h}) for n, h in (
         ("design", "Claude model for the plan"), ("build", "Claude model for building"), ("claude-effort", "how hard Claude thinks"),
         ("review", "Codex model for the reviews"), ("codex-effort", "how hard Codex thinks"))]
+    add("eval", cmd_eval, "Measure how well Codex reviews, with changes whose right answer is known",
+        (["project"], {"nargs": "?", "help": "use the Codex model of this project"}),
+        *[m for m in models_for if m[0][0] in ("--review", "--codex-effort")],
+        (["--trials"], {"type": int, "default": 1, "help": "how often each change is reviewed"}),
+        (["--max-reviews"], {"type": int, "default": 24, "help": "stop after this many"}),
+        (["--cases"], {"help": "a folder with your own cases"}), (["--check"], {"action": "store_true", "help": "only check the cases, without Codex"}),
+        (["--history"], {"action": "store_true", "help": "show earlier results"}), (["--yes"], {"action": "store_true", "help": "do not ask before starting"}))
     add("demo", cmd_demo, "Try the whole loop with stand-in agents: free, offline, on a throwaway project")
     add("init", cmd_init, "Set up a project", (["name"], {}), (["--repo"], {"required": True, "help": "your local checkout"}),
         (["--base"], {"default": "main"}), (["--test"], {"default": "python -m pytest -q", "help": "the command that runs its tests"}))

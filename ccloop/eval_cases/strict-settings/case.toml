@@ -1,0 +1,17 @@
+kind = "missing requirement"
+summary = "parse now refuses wrong lines and gives the line number, with a test."
+
+# Where the bad version is wrong: the file, and a piece of the wrong line.
+bug_file = "settings.py"
+bug_line = "A line without `=` is an error."
+near = 14        # what is missing has no line of its own: anywhere in the function
+
+[design]
+problem = "Mistakes in settings are ignored"
+cause = "The project does not do this yet"
+approach = "Check each line in parse"
+files = ["settings.py"]
+tests = ["test_settings.py: wrong lines"]
+risks = []
+out_of_scope = []
+questions = []

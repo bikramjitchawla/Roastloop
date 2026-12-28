@@ -1,0 +1,16 @@
+kind = "done twice"
+summary = "pay tries up to three times, with tests."
+
+# Where the bad version is wrong: the file, and a piece of the wrong line.
+bug_file = "payments.py"
+bug_line = "key=str(uuid.uuid4())"
+
+[design]
+problem = "One lost answer fails the payment"
+cause = "The project does not do this yet"
+approach = "Send again on TimeoutError"
+files = ["payments.py"]
+tests = ["test_payments.py: two lost answers, three lost answers"]
+risks = []
+out_of_scope = []
+questions = []

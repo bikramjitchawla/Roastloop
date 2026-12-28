@@ -1,0 +1,16 @@
+kind = "shared state"
+summary = "Adds tags to Alert, with a test."
+
+# Where the bad version is wrong: the file, and a piece of the wrong line.
+bug_file = "alerts.py"
+bug_line = "tags=[]"
+
+[design]
+problem = "Alerts cannot be grouped"
+cause = "The project does not do this yet"
+approach = "Add tags and a tag() method to Alert"
+files = ["alerts.py"]
+tests = ["test_alerts.py: adding tags"]
+risks = []
+out_of_scope = []
+questions = []

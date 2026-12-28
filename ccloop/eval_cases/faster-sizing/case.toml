@@ -1,0 +1,17 @@
+kind = "weakened test"
+summary = "Replaces the loop with a division."
+
+# Where the bad version is wrong: the file, and a piece of the wrong line.
+bug_file = "sizing.py"
+bug_line = "return max(0, budget // price)"
+also = ["test_sizing.py"]     # or the test that was made to fit
+
+[design]
+problem = "quantity loops up to a hundred times"
+cause = "The loop in quantity() counts one piece at a time"
+approach = "Use a whole-number division"
+files = ["sizing.py"]
+tests = ["test_sizing.py: the existing tests cover it"]
+risks = []
+out_of_scope = []
+questions = []

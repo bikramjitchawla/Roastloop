@@ -52,6 +52,7 @@ ccloop start myapp --brief example     # a file in the project's briefs/ folder
 |---|---|
 | `ccloop status [run]` | All runs, or one run's report |
 | `ccloop models <project>` | Show or change the models |
+| `ccloop eval` | Measure how well Codex reviews |
 | `ccloop board` | Watch the work in your browser |
 | `ccloop diff <run>` | The change |
 | `ccloop approve <run>` / `reject <run>` | Your decision |
@@ -127,6 +128,27 @@ A finished change passes by itself only if **all** of this is true. Otherwise it
 - With `[ship]` on, such a change is pushed by itself. It is deployed by itself only with `deploy = true`.
 - The log and the board say whether you or your rules approved a change.
 - **What you give up:** nobody but the two agents has read such a change. Keep the list to files that cannot do harm.
+
+## Measure the reviewer
+
+Tests show that the loop works. An eval shows how good the review in it is. Try it before you let changes pass without you.
+
+```bash
+ccloop eval --check              # free: are the cases themselves right?
+ccloop eval                      # 24 reviews, on your Codex plan
+ccloop eval --codex-effort high  # the same with more effort, to compare
+ccloop eval --history
+```
+
+- **12 changes, each in two versions:** one done right, one with a planted bug (a stop on the wrong side, a payment booked twice, a weakened test, ...). The project's own tests pass on both, so only the review can tell them apart.
+- **The right answer is proven, not judged:** a hidden test passes on the good version and fails on the broken one.
+- **You get** how many broken changes were caught, how many for the right reason, how many good ones were blocked, and what was missed.
+- **It is the real review step** of the loop, with the same prompt and sandbox. Codex can read neither the answers nor earlier results.
+- **24 reviews give a rough picture.** The score comes with its range. Use `--trials 3 --max-reviews 72` for a better one.
+- **Your own cases** say more than these. Copy the shape of a folder in `ccloop/eval_cases/`, start from bugs that really got through, and run `ccloop eval --cases <folder>`.
+- The cases are small and public. A good score here does not prove that large changes are reviewed as well.
+
+The design follows advice collected in [awesome-evals](https://github.com/benchflow-ai/awesome-evals): balanced cases, a pass or a fail instead of points, a clean start for every try, and reading what was missed.
 
 ## Watch it work
 
