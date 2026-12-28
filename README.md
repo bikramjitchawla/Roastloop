@@ -2,6 +2,10 @@
 
 One complete, auditable loop: **Claude builds, Codex reviews, a plain script referees, and you approve one exact commit.**
 
+![A sample run on the board. Claude plans and builds, Codex finds a problem, the change goes back round the loop to be fixed, and the gate opens once the owner approves.](docs/board.gif)
+
+*A sample run with stand-in agents and fixed answers, in 36 seconds. The commits and tests in it are real. See it yourself with `ccloop board --demo`, or [open the video](docs/board.mp4) to pause it.*
+
 A small framework for using two coding agents on your own repositories without handing over control. Early version: the loop works end to end with stand-in agents, and has had little use with the real ones yet.
 
 ```
@@ -107,8 +111,6 @@ Then your one approval sets off the rest. ccloop does it, not an agent:
 ccloop board           # your runs
 ccloop board --demo    # a sample run, free and offline
 ```
-
-![The board: a small railway with a station for each step. The change rides a wagon from the first tests to your gate, and back round a loop when something has to be fixed.](docs/board.png)
 
 - **The wagon is the change.** A red flag is a problem that is still open. A signal turns green when that check has passed.
 - **The gate at the end is yours.** It lifts only when you approve.
