@@ -9,7 +9,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from . import __version__, controller, gitops, private, process, report, store, verify
+from . import __version__, controller, gitops, models, private, process, report, store, verify
 from .config import ConfigError, Project, load
 from .controller import Controller
 from .gitops import GitError, Workspace
@@ -72,8 +72,29 @@ def work(run) -> int:
     return {"ready": 0, "approved": 0, "needs_you": 3, "stopped": 4}.get(status, 1)
 
 
+def _wanted_models(a) -> dict:
+    return {k: getattr(a, k) for k in models.KEYS if getattr(a, k)}
+
+
+def cmd_models(a) -> int:
+    """Show the models, or change them in the project file."""
+    path = project_file(a.project)
+    project = load(path)
+    wanted = _wanted_models(a)
+    print("\n".join(f"- {x}" for x in models.describe(project)))
+    if not wanted:
+        if not (sys.stdin.isatty() and sys.stdout.isatty()):
+            return 0
+        wanted = models.ask(project)
+    if trouble := models.problem(models.apply(project, wanted), models.codex_models(project)):
+        raise ConfigError(trouble)
+    models.save(path, wanted)
+    print("\n- Saved. New runs use:\n" + "\n".join(f"  - {x}" for x in models.describe(load(path))))
+    return 0
+
+
 def cmd_start(a) -> int:
-    project = load(project_file(a.project), a.repo)
+    project = models.apply(load(project_file(a.project), a.repo), _wanted_models(a))
     if a.brief:
         path = Path(a.brief).expanduser()
         beside = Path(project.folder) / "briefs" / f"{a.brief}.md"
@@ -241,12 +262,15 @@ def cmd_doctor(a) -> int:
         ok &= good
         print(f"- {'OK     ' if good else 'PROBLEM'}  {text}")
 
+    print("\n".join(f"- {x}" for x in models.describe(project)))
     for name, cmd in (("Claude Code", project.claude.command), ("Codex", project.codex.command), ("git", ["git"])):
         try:
             p = subprocess.run([*cmd, "--version"], capture_output=True, text=True, timeout=30, env=process.clean_env())
             line(p.returncode == 0, f"{name}: {(p.stdout or p.stderr).strip().splitlines()[0] if (p.stdout or p.stderr).strip() else 'no version'}")
         except (OSError, subprocess.TimeoutExpired):
             line(False, f"{name}: `{cmd[0]}` was not found")
+    if trouble := models.problem(project, models.codex_models(project)):
+        line(False, trouble)
     try:
         _, commit = gitops.resolve(project.repo, project.base)
         line(True, f"{project.repo}: {project.base} is at {commit[:8]}")
@@ -299,12 +323,16 @@ def parser() -> argparse.ArgumentParser:
     run = (["run"], {"help": "run id, or the start of one"})
     project = (["project"], {"help": "a project name, or a .toml file"})
     repo = (["--repo"], {"help": "use this checkout instead of the one in the project file"})
+    models_for = [([f"--{n}"], {"help": h}) for n, h in (
+        ("design", "Claude model for the plan"), ("build", "Claude model for building"), ("claude-effort", "how hard Claude thinks"),
+        ("review", "Codex model for the reviews"), ("codex-effort", "how hard Codex thinks"))]
     add("demo", cmd_demo, "Try the whole loop with stand-in agents: free, offline, on a throwaway project")
     add("init", cmd_init, "Set up a project", (["name"], {}), (["--repo"], {"required": True, "help": "your local checkout"}),
         (["--base"], {"default": "main"}), (["--test"], {"default": "python -m pytest -q", "help": "the command that runs its tests"}))
     add("doctor", cmd_doctor, "Check that a project is ready to run", project, repo)
     add("image", cmd_image, "Build the container image that the tests run in", project, repo)
-    add("start", cmd_start, "Start a run", project, repo, (["--brief"], {"help": "a brief file, or its name in the project's briefs/"}),
+    add("models", cmd_models, "Show or change which models a project uses", project, *models_for)
+    add("start", cmd_start, "Start a run", project, repo, *models_for, (["--brief"], {"help": "a brief file, or its name in the project's briefs/"}),
         (["--ask"], {"help": "what you want, in one line"}), (["--done"], {"action": "append", "help": "a point that must be true at the end (repeat it)"}))
     add("status", cmd_status, "List the runs, or show one", (["run"], {"nargs": "?"}))
     add("board", cmd_board, "Watch the work in your browser (it only shows, it cannot decide)",

@@ -16,7 +16,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
-from . import controller, report, store
+from . import controller, models, report, store
+from .config import Project
 from .gitops import GitError, Workspace
 
 PAGE = Path(__file__).parent / "board_page"
@@ -170,13 +171,54 @@ def detail(run) -> dict:
     since = max(marks, default=time.time())
     steps = report.next_steps(run) if s["status"] != "running" else []
     text = lambda v: [report.clean(x) for x in v] if isinstance(v, list) else report.clean(v)
-    return {**row(run), "live": _live(run, time.time() - since), "since": since, "frames": past, "next": steps,
+    return {**row(run), "live": _live(run, time.time() - since), "since": since, "frames": past, "next": steps, "gate": gate(run), "choices": choices(run),
+            "models": [report.clean(x) for x in models.describe(Project.from_dict(s["project"]))],
             "plan": {k: text(v) for k, v in (s["design"] or {}).items()},
             "findings": [{**{k: report.clean(f[k]) for k in ("id", "title", "detail", "evidence", "file", "line", "severity", "status", "about")},
                           "history": [{"by": h["by"], "said": report.clean(h["said"])} for h in f["history"]]} for f in s["findings"]],
             "limits": [["Agent calls", s["calls"], limits["agent_calls"], ""], ["Claude budget", s["usd"], limits["claude_usd_total"], "$"],
                        ["Plan rounds", s["design_rounds"], limits["design_rounds"], ""], ["Fix rounds", s["fix_rounds"], limits["fix_rounds"], ""]],
             "head": s["head"] if s["head"] != s["base"] else ""}
+
+
+_gates: dict = {}
+
+
+def gate(run) -> dict | None:
+    """What you need in front of you to decide. The checks are the ones `ccloop approve` makes, not a second opinion."""
+    s = run.state
+    if s["status"] not in ("ready", "approved", "rejected") or s["head"] == s["base"]:
+        return None
+    key = (s["id"], s["head"], s["status"])
+    made, value = _gates.get(key, (0.0, None))
+    if value is None or (s["status"] == "ready" and time.time() - made > 10):       # records can be changed while you read
+        marked = report.flags(run, Workspace(run.folder, s["branch"]))
+        n = len(marked["changes"])
+        notes = [f"{_plural(len(marked['protected']), 'protected file')} in this change: approving asks for a second yes"] if marked["protected"] else []
+        notes += [f"{_plural(len(marked['tests']), 'existing test')} edited: check that nothing was made easier"] if marked["tests"] else []
+        value = {"commit": s["head"][:8], "outcome": s["status"], "problems": [report.clean(p) for p in controller.blockers(run)] if s["status"] == "ready" else [],
+                 "checks": [{"name": "Tests", "text": f"passed on {s['head'][:8]}", "ok": s["verified"] == s["head"]},
+                            {"name": "Codex", "text": f"reviewed {s['head'][:8]}", "ok": s["reviewed"] == s["head"]},
+                            {"name": "Problems", "text": "none left open", "ok": not any(
+                                f["severity"] == "blocking" and f["status"] in controller.PENDING for f in s["findings"])}],
+                 "notes": notes, "size": f"{_plural(n, 'file')}, {_plural(sum(max(c.lines, 0) for c in marked['changes']), 'line')}",
+                 "files": [{"path": report.clean(c.path), "what": report.gitops_kind(c), "protected": c.path in marked["protected"], "test": c.path in marked["tests"]}
+                           for c in marked["changes"]],
+                 "approve": f"ccloop approve {s['id']}", "reject": f"ccloop reject {s['id']} --why \"...\""}
+        _gates[key] = (time.time(), value)
+    return value
+
+
+def choices(run) -> list[dict]:
+    """The findings that Claude and Codex cannot agree on, with both sides."""
+    s = run.state
+    if s["status"] != "needs_you" or s["reason_code"] != "disagree":
+        return []
+    last = lambda f, who: next((report.clean(h["said"]).removeprefix("open. ").removeprefix("disputed. ")
+                                  for h in reversed(f["history"]) if h["by"] == who), "")
+    return [{"id": f["id"], "title": report.clean(f["title"]), "codex": last(f, "Codex") or report.clean(f["detail"]), "claude": last(f, "Claude"),
+             "fix": f"ccloop rule {s['id']} {f['id']} fix", "drop": f"ccloop rule {s['id']} {f['id']} drop"}
+            for f in s["findings"] if f.get("contested") and f["status"] in controller.PENDING]
 
 
 def diff(run) -> dict:

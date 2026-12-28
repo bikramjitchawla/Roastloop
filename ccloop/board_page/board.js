@@ -6,7 +6,7 @@ const calm = matchMedia('(prefers-reduced-motion: reduce)')
 const make = (tag, attrs = {}, ...kids) => {
   const el = document.createElement(tag)
   for (const [k, v] of Object.entries(attrs)) k === 'class' ? (el.className = v) : k.startsWith('on') ? el.addEventListener(k.slice(2), v) : el.setAttribute(k, v)
-  el.append(...kids.filter((x) => x !== '' && x != null))
+  el.append(...kids.filter((x) => x !== '' && x != null && x !== false))
   return el
 }
 const get = async (path) => {
@@ -31,9 +31,12 @@ const circle = (cx, cy, r, c, more = {}) => svg('circle', { cx, cy, r, fill: fil
 const line = (d, c, w, more = {}) => svg('path', { d, fill: 'none', stroke: fill(c), 'stroke-width': w, ...more })
 
 const TRACK = 318, FLOOR = 268
-const AT = { baseline: 105, design: 285, design_review: 455, build: 650, verify: 835, review: 1010, you: 1185 }
+const AT = { baseline: 105, design: 285, design_review: 455, build: 650, verify: 835, review: 1010, you: 1285 }
 const NAMES = { baseline: 'Tests today', design: 'Plan', design_review: 'Plan check', build: 'Build', verify: 'Tests', review: 'Review', you: 'You' }
 const ORDER = Object.keys(AT)
+const WIDE = 1400, GATE = AT.you - 22
+// Where the wagon stands. After your approval it rolls through the gate, and there the track ends.
+const STOP = { ...AT, you: GATE - 118, gone: AT.you + 40 }
 const back = (from, to) => {
   const a = AT[from], b = AT[to], r = 42, low = TRACK + (a - b > 250 ? 92 : 64)
   return `M${a} ${TRACK} h18 a${r} ${(low - TRACK) / 2} 0 0 1 0 ${low - TRACK} H${b - 18} a${r} ${(low - TRACK) / 2} 0 0 1 0 ${TRACK - low} h18`
@@ -63,86 +66,116 @@ const BUILDINGS = {
   you: (c) => [...box(c - 6, 54, 74), rect(c + 4, FLOOR - 60, 34, 28, 'glass'), rect(c - 12, FLOOR - 80, 66, 9, 'you')],
 }
 
-const claude = () => svg('g', { class: 'worker' }, svg('g', {},
-  rect(-11, -10, 8, 12, 'claude-dark'), rect(3, -10, 8, 12, 'claude-dark'), rect(-16, -42, 32, 34, 'claude', { rx: 8 }),
+const claude = () => svg('g', { class: 'worker' }, svg('g', { class: 'body' },
+  rect(-11, -10, 8, 12, 'claude-dark', { class: 'leg' }), rect(3, -10, 8, 12, 'claude-dark', { class: 'leg other' }), rect(-16, -42, 32, 34, 'claude', { rx: 8 }),
   rect(-13, -64, 26, 21, 'wall', { rx: 6 }), rect(-8, -57, 16, 7, 'ink', { rx: 3 }), svg('path', { d: 'M-17 -62 a17 14 0 0 1 34 0 z', fill: fill('claude') }), rect(-20, -63, 40, 4, 'claude-dark', { rx: 2 }),
   svg('g', { transform: 'translate(14 -34)' }, svg('g', { class: 'arm' }, rect(-2, -3, 20, 7, 'claude-dark', { rx: 3 }), rect(15, -17, 4, 24, 'rail'), rect(9, -23, 16, 9, 'rail', { rx: 2 })))))
-const codex = () => svg('g', { class: 'worker' }, svg('g', {},
+const codex = () => svg('g', { class: 'worker' }, svg('g', { class: 'body' },
   svg('path', { d: 'M-14 2 L-10 -40 a10 10 0 0 1 20 0 L14 2 z', fill: fill('codex') }), rect(-14, -2, 28, 5, 'codex-dark', { rx: 2 }),
   circle(0, -58, 14, 'wall'), circle(0, -58, 8, 'ink'), circle(2, -60, 2.5, 'wall'), line('M0 -72 v-9', 'codex-dark', 3), circle(0, -83, 3.5, 'codex'),
   svg('g', { class: 'lens' }, line('M10 -32 L24 -38', 'codex-dark', 6, { 'stroke-linecap': 'round' }), svg('circle', { cx: 32, cy: -43, r: 9, fill: fill('glass'), stroke: fill('rail'), 'stroke-width': 3.5 }))))
 
+/** Play a one-time movement again: the class carries a CSS animation that ends by itself. */
+const once = (el, name) => { el.classList.remove(name); el.getBoundingClientRect(); el.classList.add(name) }
+
+const wheel = (x) => svg('g', { transform: `translate(${x} -1)` }, svg('g', { class: 'wheel' }, circle(0, 0, 8, 'ink'), circle(0, 0, 5.5, 'sleeper'), rect(-5.5, -1, 11, 2, 'ink'), rect(-1, -5.5, 2, 11, 'ink')))
 const scene = $('scene'), parts = { lamps: {}, stations: {} }
 function drawScene() {
-  scene.append(rect(0, FLOOR - 12, 1300, 300, 'table-2'))
+  scene.append(rect(0, FLOOR - 12, WIDE, 300, 'table-2'))
   for (const id of ORDER) {
     const label = svg('text', { x: AT[id], y: id === 'build' ? 116 : 132, 'text-anchor': 'middle' }, NAMES[id])
     if (id === 'build') label.setAttribute('x', AT[id] - 14)
     parts.stations[id] = svg('g', { class: 'station' }, ...BUILDINGS[id](AT[id]), label)
     scene.append(parts.stations[id])
   }
-  const main = `M20 ${TRACK} H${AT.you + 70}`
+  const main = `M20 ${TRACK} H${WIDE - 14}`
   const lines = [back('design_review', 'design'), back('verify', 'build'), back('review', 'build'), main]
   for (const [c, w, more] of [['ballast', 26, {}], ['sleeper', 20, { 'stroke-dasharray': '4 9' }], ['rail', 11, {}], ['ballast', 6, {}], ['sleeper', 6, { 'stroke-dasharray': '4 9' }]]) {
     for (const d of lines) scene.append(line(d, c, w, more))
   }
-  scene.append(rect(AT.you + 66, TRACK - 16, 9, 32, 'stop', { rx: 2 }))
+  scene.append(rect(WIDE - 18, TRACK - 16, 9, 32, 'rail', { rx: 2 }))
   for (const id of ['baseline', 'design_review', 'verify', 'review']) {
     const x = AT[id] + { baseline: 88, design_review: 74, verify: 58, review: 88 }[id]
     const stop = circle(x, TRACK - 62, 5.5, 'lamp-off', { class: 'lamp' }), go = circle(x, TRACK - 47, 5.5, 'lamp-off', { class: 'lamp' })
-    parts.lamps[id] = { stop, go }
-    scene.append(rect(x - 2, TRACK - 42, 4, 30, 'rail'), rect(x - 9, TRACK - 71, 18, 33, 'ink', { rx: 5 }), stop, go)
+    const ring = svg('circle', { class: 'ring', cx: x, cy: TRACK - 47, r: 7, fill: 'none', stroke: fill('go'), 'stroke-width': 3 })
+    parts.lamps[id] = { stop, go, ring }
+    scene.append(rect(x - 2, TRACK - 42, 4, 30, 'rail'), rect(x - 9, TRACK - 71, 18, 33, 'ink', { rx: 5 }), stop, go, ring)
   }
   parts.claude = claude(); parts.codex = codex()
   parts.crates = svg('g'); parts.flags = svg('g'); parts.tag = svg('text', { class: 'tag', x: 0, y: -8.5, 'text-anchor': 'middle' })
-  parts.wagon = svg('g', {}, parts.crates, parts.flags, rect(-39, -21, 78, 16, 'ink', { rx: 3 }), circle(-22, -1, 7, 'rail'), circle(22, -1, 7, 'rail'), circle(-22, -1, 2.5, 'wall'), circle(22, -1, 2.5, 'wall'), parts.tag)
-  parts.boom = svg('g', { id: 'boom' }, rect(-4, -4, 74, 8, 'wall'), ...[0, 1, 2].map((i) => rect(4 + i * 24, -4, 12, 8, 'stop')))
-  scene.append(parts.claude, parts.codex, parts.wagon, rect(AT.you + 44, TRACK - 46, 7, 58, 'rail'), svg('g', { transform: `translate(${AT.you + 47} ${TRACK - 40}) scale(-1 1)` }, parts.boom))
+  parts.load = svg('g', { class: 'load' }, parts.crates, parts.flags)
+  parts.wagon = svg('g', {}, parts.load, rect(-39, -21, 78, 16, 'ink', { rx: 3 }), wheel(-22), wheel(22), parts.tag)
+  parts.wheels = [...parts.wagon.querySelectorAll('.wheel')]
+  parts.boom = svg('g', { id: 'boom' }, rect(-12, -7, 14, 14, 'rail', { rx: 2 }), rect(0, -4, 76, 8, 'wall'), ...[0, 1, 2].map((i) => rect(6 + i * 25, -4, 13, 8, 'stop')))
+  scene.append(parts.claude, parts.codex, parts.wagon, rect(GATE - 4, TRACK - 46, 8, 60, 'rail'), svg('g', { transform: `translate(${GATE} ${TRACK - 40}) scale(-1 1)` }, parts.boom))
 }
 
-let place = null, moving = 0
-function moveWagon(to) {
-  const put = (x, y) => parts.wagon.setAttribute('transform', `translate(${x} ${y})`)
-  const x = (id) => AT[id] - (id === 'you' ? 58 : 0)
+let place = null, moving = 0, before = null
+function moveWagon(to, wait = 0) {
+  const put = (x, y, rolled = 0) => {
+    parts.wagon.setAttribute('transform', `translate(${x} ${y})`)
+    for (const w of parts.wheels) w.setAttribute('transform', `rotate(${rolled * 7.6})`)
+  }
   const from = place
   place = to
+  if (from === to) return
   cancelAnimationFrame(moving)
-  if (!from || from === to || calm.matches || document.hidden) return put(x(to), TRACK)
-  const forward = ORDER.indexOf(to) > ORDER.indexOf(from)
-  const path = svg('path', { d: forward || from === 'you' ? `M${x(from)} ${TRACK} H${x(to)}` : back(from, to) })
-  const length = path.getTotalLength(), time = Math.min(2400, 500 + length * 3), start = performance.now()
+  if (!from || calm.matches || document.hidden) return put(STOP[to], TRACK)
+  const forward = to === 'gone' || (from !== 'gone' && ORDER.indexOf(to) > ORDER.indexOf(from))
+  const path = svg('path', { d: forward || from === 'you' || from === 'gone' ? `M${STOP[from]} ${TRACK} H${STOP[to]}` : back(from, to) })
+  const length = path.getTotalLength(), time = Math.min(2600, 600 + length * 3), start = performance.now() + wait
   const tick = (now) => {
-    const t = Math.min(1, (now - start) / time), p = path.getPointAtLength(length * (t < 0.5 ? 2 * t * t : 1 - (2 - 2 * t) ** 2 / 2))
-    put(p.x, p.y)
+    const t = Math.max(0, Math.min(1, (now - start) / time)), done = t < 0.5 ? 2 * t * t : 1 - (2 - 2 * t) ** 2 / 2, p = path.getPointAtLength(length * done)
+    put(p.x, p.y, length * done * (forward ? 1 : -1))
     if (t < 1) moving = requestAnimationFrame(tick)
+    else once(parts.load, 'settle')
   }
   moving = requestAnimationFrame(tick)
 }
 
+/** A worker walks to its place: the legs move for as long as the way takes, and it faces where it goes. */
+function sendWorker(who, x) {
+  const el = parts[who], was = el.x
+  el.style.transform = `translate(${x}px, ${TRACK - 24}px)`
+  el.x = x
+  if (was === undefined || was === x) return
+  el.classList.toggle('left', x < was)
+  el.classList.add('walking')
+  clearTimeout(el.timer)
+  el.timer = setTimeout(() => el.classList.remove('walking', 'left'), 1100)
+}
+
 function showScene(f, working) {
-  moveWagon(f.station)
+  const fresh = !before || !place, bad = f.mood === 'bad', through = f.mood === 'done'
+  moveWagon(through ? 'gone' : f.station, through ? 750 : 0)      // the gate opens first
+  parts.boom.style.transform = through ? 'rotate(-78deg)' : 'none'
   for (const id of ORDER) {
     parts.stations[id].classList.toggle('dim', id !== f.station)
     parts.stations[id].classList.toggle('running', working && id === f.station)
   }
-  const bad = f.mood === 'bad'
   for (const [id, lamp] of Object.entries(parts.lamps)) {
     lamp.go.setAttribute('fill', fill(f.passed[id] ? 'go' : 'lamp-off'))
     lamp.stop.setAttribute('fill', fill(!f.passed[id] && bad && id === f.station ? 'stop' : 'lamp-off'))
+    if (!fresh && f.passed[id] && !before.passed[id]) once(lamp.ring, 'flash')
   }
-  const desk = { claude: f.station === 'design' || f.who === 'claude' ? f.station : 'build', codex: f.who === 'codex' ? f.station : 'review' }
+  const desk = { claude: f.who === 'claude' ? f.station : 'build', codex: f.who === 'codex' ? f.station : 'review' }
   for (const [who, side] of [['claude', -92], ['codex', -82]]) {
-    const at = desk[who]
-    parts[who].style.transform = `translate(${AT[at] + side}px, ${TRACK - 24}px)`
+    sendWorker(who, AT[desk[who]] + side)
     parts[who].classList.toggle('busy', working && f.who === who)
   }
-  parts.boom.style.transform = f.mood === 'done' ? 'rotate(-72deg)' : 'none'
-  parts.crates.replaceChildren(...(f.commit ? [rect(-28, -51, 30, 30, 'claude', { rx: 3 }), line('M-28 -36 h30 M-13 -51 v30', 'claude-dark', 2.5), rect(6, -41, 20, 20, 'claude-dark', { rx: 2 })]
-    : f.station === 'baseline' ? [] : [rect(-22, -29, 44, 8, 'codex-dark', { rx: 4 }), rect(-16, -37, 38, 8, 'wall', { rx: 4 })]))
-  parts.flags.replaceChildren(...Array.from({ length: Math.min(f.open, 5) }, (_, i) => svg('g', { transform: `translate(${-24 + i * 12} -${f.commit ? 51 : 37})` }, rect(-1, -26, 2.5, 26, 'rail'), poly('1,-26 15,-20 1,-14', 'stop'))))
+  if (fresh || f.commit !== before.commit || f.station !== before.station) {
+    parts.crates.replaceChildren(...(f.commit ? [rect(-28, -51, 30, 30, 'claude', { rx: 3 }), line('M-28 -36 h30 M-13 -51 v30', 'claude-dark', 2.5), rect(6, -41, 20, 20, 'claude-dark', { rx: 2 })]
+      : f.station === 'baseline' ? [] : [rect(-22, -29, 44, 8, 'codex-dark', { rx: 4 }), rect(-16, -37, 38, 8, 'wall', { rx: 4 })]))
+    if (!fresh && f.commit && f.commit !== before.commit) once(parts.crates, 'drop')
+  }
+  if (fresh || f.open !== before.open || f.commit !== before.commit) {
+    parts.flags.replaceChildren(...Array.from({ length: Math.min(f.open, 5) }, (_, i) => svg('g', { transform: `translate(${-24 + i * 12} -${f.commit ? 51 : 37})` },
+      svg('g', { class: !fresh && i >= before.open ? 'raise' : '' }, rect(-1, -26, 2.5, 26, 'rail'), poly('1,-26 15,-20 1,-14', 'stop')))))
+  }
   parts.tag.textContent = f.commit
+  before = f
   const wide = $('scene-box')
-  if (wide.scrollWidth > wide.clientWidth) wide.scrollTo({ left: (AT[f.station] / 1300) * wide.scrollWidth - wide.clientWidth / 2, behavior: calm.matches ? 'auto' : 'smooth' })
+  if (wide.scrollWidth > wide.clientWidth) wide.scrollTo({ left: (STOP[through ? 'gone' : f.station] / WIDE) * wide.scrollWidth - wide.clientWidth / 2, behavior: calm.matches ? 'auto' : 'smooth' })
 }
 
 // ---- the page round it ----------------------------------------------------------------------------------------
@@ -185,13 +218,74 @@ function showStory() {
   $('story').querySelector('ol').replaceChildren(...run.frames.map((f, i) => make('li', {},
     make('button', { class: 'moment', type: 'button', onclick: () => { stopPlaying(); moment = i; show() } },
       make('time', { datetime: f.at }, clock(f.at)), make('span', {}, make('b', { class: f.mood }, f.text), f.detail && make('small', {}, f.detail))))))
+  if (told >= 0 && run.frames.length > told) for (const el of [...$('story').querySelectorAll('.moment')].slice(told)) once(el, 'arrived')
+  told = run.frames.length
   const list = $('next').querySelector('ul')
-  $('next').hidden = !run.next.length
+  $('next').hidden = !run.next.length || run.status === 'ready' || run.choices.length > 0
   list.replaceChildren(...run.next.map((text) => {
     const [before, command, after] = text.split('`')
-    return make('li', {}, before, command && make('code', {}, command), after, command && make('button', { class: 'copy', type: 'button', 'aria-label': `Copy ${command}`,
-      onclick: async (e) => { const b = e.currentTarget; await navigator.clipboard.writeText(command); b.textContent = 'Copied'; setTimeout(() => { b.textContent = 'Copy' }, 1500) } }, 'Copy'))
+    return make('li', {}, before, command && make('code', {}, command), after, command && copy(command, 'Copy'))
   }))
+}
+
+function copy(command, label, main, then) {
+  return make('button', { class: main ? 'copy main' : 'copy', type: 'button', 'aria-label': `${label}: ${command}`, onclick: async (e) => {
+    const b = e.currentTarget
+    try { await navigator.clipboard.writeText(command); b.textContent = 'Copied' } catch { b.textContent = 'Select the text to copy it' }
+    if (then) then()
+    setTimeout(() => { b.textContent = label }, 2200)
+  } }, label)
+}
+
+// ---- your gate ------------------------------------------------------------------------------------------------
+let sheetKey = '', readIt = ''
+const tick = () => svg('svg', { class: 'tick', viewBox: '0 0 26 26', 'aria-hidden': 'true' }, circle(13, 13, 12, 'go'), svg('path', { d: 'M7 13.5 l4.2 4.2 L19.5 9', fill: 'none', stroke: fill('panel'), 'stroke-width': 3, pathLength: 1 }))
+const cross = () => svg('svg', { class: 'tick', viewBox: '0 0 26 26', 'aria-hidden': 'true' }, circle(13, 13, 12, 'stop'), svg('path', { d: 'M8 8 l10 10 M18 8 l-10 10', fill: 'none', stroke: fill('panel'), 'stroke-width': 3, pathLength: 1 }))
+const OUTCOME = { approved: 'Approved', rejected: 'Turned down' }
+
+/** Drawn again only when something in it changed, so that its movements play once and mean something. */
+function showSheet() {
+  const g = run.gate, key = g ? JSON.stringify([run.id, g]) : ''
+  $('sheet').hidden = !g
+  if (key === sheetKey) return
+  const same = sheetKey && g && JSON.parse(sheetKey)[0] === run.id
+  sheetKey = key
+  if (!g) return
+  const decided = OUTCOME[g.outcome], ok = !g.problems.length
+  const read = make('button', { class: 'main', type: 'button', onclick: () => { readIt = run.head; tab = 'diff'; showPanel(); steps(); $('facts').scrollIntoView({ behavior: calm.matches ? 'auto' : 'smooth', block: 'start' }); $('panel').focus({ preventScroll: true }) } }, 'Read the change')
+  const hint = make('p', { class: 'quiet', role: 'status' })
+  const steps = () => {
+    const seenIt = readIt === run.head
+    read.classList.toggle('main', !seenIt)
+    approve.classList.toggle('main', seenIt)
+    hint.textContent = seenIt ? '' : 'You have not opened this change here yet.'
+  }
+  const approve = copy(g.approve, 'Copy the approve command', false, () => { hint.textContent = `Paste it in a normal terminal. It asks you to type ${g.commit}.` })
+  $('sheet').className = same ? 'again' : 'first'
+  $('sheet').replaceChildren(
+    make('div', { class: 'papers' },
+      make('h2', { id: 'sheet-title' }, decided ? `Your decision on ${g.commit}` : ok ? 'It is your turn' : 'This cannot be approved'),
+      make('ul', { class: 'checks' }, ...g.checks.map((c) => make('li', {}, c.ok ? tick() : cross(), make('span', {}, make('b', {}, c.name), ` ${c.ok ? c.text : 'not done for this commit'}`))),
+        ...g.problems.map((p) => make('li', {}, cross(), make('span', {}, p)))),
+      ...g.notes.map((n) => make('p', { class: 'note' }, n))),
+    make('div', { class: 'cargo' }, make('h3', {}, g.size),
+      make('ul', {}, ...g.files.slice(0, 12).map((f) => make('li', {}, make('code', {}, f.path), make('span', {}, f.what + (f.protected ? ', protected' : '') + (f.test ? ', existing test' : ''))))),
+      g.files.length > 12 && make('p', { class: 'quiet' }, `and ${g.files.length - 12} more`)),
+    decided ? make('p', { class: `stamp ${g.outcome}` }, decided)
+      : make('div', { class: 'decide' }, read, ok && approve, copy(g.reject, 'Copy the turn-down command'), hint))
+  if (!decided) steps()
+}
+
+function showChoices() {
+  const key = JSON.stringify([run.id, run.choices])
+  $('choices').hidden = !run.choices.length
+  if ($('choices').dataset.key === key) return
+  $('choices').dataset.key = key
+  $('choices').replaceChildren(...run.choices.flatMap((c) => [make('h2', {}, `They disagree on ${c.id}: ${c.title}`),
+    make('div', { class: 'sides' },
+      make('div', { class: 'side Codex' }, make('b', {}, 'Codex says it must be fixed'), make('p', {}, c.codex), copy(c.fix, 'Copy: side with Codex')),
+      make('div', { class: 'side Claude' }, make('b', {}, 'Claude says it is fine'), make('p', {}, c.claude), copy(c.drop, 'Copy: side with Claude')))]),
+  make('p', { class: 'quiet' }, 'Paste your choice in a normal terminal, then continue with ', make('code', {}, `ccloop resume ${run.id}`)))
 }
 
 const said = (by, text) => make('div', { class: `said ${by}` }, make('b', {}, by), text)
@@ -215,8 +309,8 @@ const PANELS = {
     if (!rows.length) return [make('p', { class: 'quiet' }, 'Claude has not written a plan yet.')]
     return [make('dl', {}, ...rows.flatMap(([k, v]) => [make('dt', {}, (k[0].toUpperCase() + k.slice(1)).replaceAll('_', ' ')), ...[v].flat().map((x) => make('dd', {}, x))]))]
   },
-  limits: () => run.limits.map(([name, used, most, unit]) => make('div', { class: 'limit' }, make('span', {}, name),
-    make('meter', { min: 0, max: most || 1, value: used, high: most * 0.8 || 1, optimum: 0, 'aria-label': name }), make('span', {}, unit ? `$${used.toFixed(2)} of $${most}` : `${used} of ${most}`))),
+  limits: () => [make('ul', { class: 'models' }, ...run.models.map((m) => make('li', {}, m))), ...run.limits.map(([name, used, most, unit]) => make('div', { class: 'limit' }, make('span', {}, name),
+    make('meter', { min: 0, max: most || 1, value: used, high: most * 0.8 || 1, optimum: 0, 'aria-label': name }), make('span', {}, unit ? `$${used.toFixed(2)} of $${most}` : `${used} of ${most}`)))],
 }
 const TABS = Object.keys(PANELS)
 function showPanel() {
@@ -249,9 +343,9 @@ document.querySelector('[role=tablist]').onkeydown = (e) => {
 }
 
 const message = (title, ...lines) => { $('main').hidden = true; $('empty').hidden = false; $('empty').replaceChildren(make('h1', {}, title), ...lines.map((l) => make('p', {}, l))) }
-function choose(id) { if (id === chosen) return; stopPlaying(); chosen = id; moment = -1; place = null; run = null; change = null; seen = ''; update() }
+function choose(id) { if (id === chosen) return; stopPlaying(); chosen = id; moment = -1; place = null; before = null; told = -1; run = null; change = null; seen = ''; update() }
 
-let seen = '', seenRuns = '', busy = false
+let told = -1, seen = '', seenRuns = '', busy = false
 async function update() {
   if (busy) return
   busy = true
@@ -259,14 +353,14 @@ async function update() {
     runs = await get('/api/runs')
     if (!runs.length) message('No runs yet', 'Start one in a terminal and it appears here:', make('code', {}, 'ccloop start <project> --ask "..." --done "..."'))
     else {
-      if (!runs.some((r) => r.id === chosen)) { chosen = runs[0].id; moment = -1; place = null; change = null }
+      if (!runs.some((r) => r.id === chosen)) { chosen = runs[0].id; moment = -1; place = before = null; told = -1; change = null }
       const wanted = chosen, got = await get(`/api/run?id=${encodeURIComponent(wanted)}`)
       if (wanted === chosen) {
         run = got
         $('main').hidden = false; $('empty').hidden = true
         const now = JSON.stringify(got), list = JSON.stringify([runs, chosen])
         if (list !== seenRuns) { seenRuns = list; showRuns() }
-        if (now !== seen) { seen = now; showStory(); showPanel(); show() }
+        if (now !== seen) { seen = now; showStory(); showSheet(); showChoices(); showPanel(); show() }
       }
     }
   } catch (e) {

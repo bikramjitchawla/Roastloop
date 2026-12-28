@@ -47,6 +47,7 @@ ccloop start myapp --brief example     # a file in the project's briefs/ folder
 | Command | What it does |
 |---|---|
 | `ccloop status [run]` | All runs, or one run's report |
+| `ccloop models <project>` | Show or change the models |
 | `ccloop board` | Watch the work in your browser |
 | `ccloop diff <run>` | The change |
 | `ccloop approve <run>` / `reject <run>` | Your decision |
@@ -58,6 +59,21 @@ ccloop start myapp --brief example     # a file in the project's briefs/ folder
 | `ccloop audit <run>` | The event log, and whether anything was altered |
 
 - `touch ~/.ccloop/STOP` stops every run. Delete the file to allow them again.
+
+## Choose the models
+
+| Step | Default | Effort |
+|---|---|---|
+| Plan and build | Claude Opus 5.6 | medium |
+| Both reviews | GPT-6.3 Astra, through Codex | medium |
+
+```bash
+ccloop models myapp                                      # shows them and lets you choose
+ccloop models myapp --build sonnet --claude-effort low   # changes them directly
+ccloop start myapp --brief example --design fable        # for this run only
+```
+
+- The list for Codex comes from your own Codex. GPT-6.3 Astra needs a recent one: update Codex if `ccloop doctor` says that it is not offered.
 
 ## Watch it work
 
@@ -71,6 +87,7 @@ ccloop board --demo    # a sample run, free and offline
 - **The wagon is the change.** A red flag is a problem that is still open. A signal turns green when that check has passed.
 - **The gate at the end is yours.** It lifts only when you approve, and the track ends there: nothing is merged or deployed.
 - **Replay** plays a run again from the start. Below it: what happened, what the agents said to each other, the change, the plan and the limits used.
+- **When it is your turn,** a sheet shows the checks, the files and what to look out for. When the agents disagree, you see both sides next to each other.
 - **It only shows.** It answers this computer only, needs the key in the address it prints, and has nothing that changes a run. You decide in the terminal.
 
 ## What the script enforces
