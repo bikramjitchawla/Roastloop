@@ -126,6 +126,11 @@ class Workspace:
     def diff(self, base: str, head: str) -> str:
         return self.git("diff", "--no-color", "--no-ext-diff", "--no-textconv", "--no-renames", base, head)
 
+    def added_lines(self) -> str:
+        """For the secret scan. `--text`, so that a .gitattributes in the change cannot hide a file from it."""
+        return self.git("diff", "--cached", "--text", "-U0", "--no-color", "--no-ext-diff", "--no-textconv",
+                        "--no-renames", "--src-prefix=a/", "--dst-prefix=b/", "HEAD")
+
     def show(self, commit: str, path: str) -> str | None:
         try:
             return self.git("show", f"{commit}:{path}")

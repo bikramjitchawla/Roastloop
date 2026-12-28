@@ -61,6 +61,7 @@ class Project:
     protected: list[str] = field(default_factory=list)
     forbidden: list[str] = field(default_factory=list)
     tests: list[str] = field(default_factory=lambda: ["tests/*"])
+    private: list[str] = field(default_factory=list)       # folders no agent may read; `private.py` adds the usual ones
     limits: Limits = field(default_factory=Limits)
     claude: Claude = field(default_factory=Claude)
     codex: Codex = field(default_factory=Codex)

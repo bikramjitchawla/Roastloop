@@ -8,6 +8,8 @@ protected = []               # for example "config/*", "deploy.sh", "migrations/
 # Never allowed in a change. `.env`, keys and agent settings are always on this list.
 forbidden = []
 tests = ["tests/*"]
+# Folders neither agent may read. Your checkout, ~/.ssh, ~/.aws and the like are always on this list.
+private = ["~/Desktop", "~/Documents", "~/Downloads"]
 
 [limits]
 design_rounds = 2

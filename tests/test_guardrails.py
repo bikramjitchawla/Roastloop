@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from ccloop import cli, config, controller, demo, gitops, process, store, verify
+from ccloop import cli, config, controller, demo, gitops, leaks, private, process, store, verify
 from ccloop.store import RunError
 
 
@@ -56,7 +56,9 @@ def test_how_the_agents_are_started(lab, steps):
         assert "--strict-mcp-config" in argv and argv[argv.index("--setting-sources") + 1] == ""
         assert not any("bypass" in a.lower() or "dangerous" in a.lower() or "Bash" in a for a in argv)
     for c in lab.calls("codex"):
-        assert c["argv"][c["argv"].index("--sandbox") + 1] == "read-only" and "--ignore-user-config" in c["argv"]
+        assert "--sandbox" not in c["argv"] and "--ignore-user-config" in c["argv"]     # that flag would undo the profile
+        assert 'default_permissions="ccloop"' in c["argv"] and any('extends = ":read-only"' in a for a in c["argv"])
+        assert {'approval_policy="never"', 'web_search="disabled"'} <= set(c["argv"])
         assert "project_doc_max_bytes=0" in c["argv"]
         assert Path(c["cwd"]) == (lab.run.folder / "workspace").resolve() and not (Path(c["cwd"]) / ".git").exists()
 
@@ -100,6 +102,79 @@ def test_a_big_change_waits_for_you(lab, steps):
     assert lab.start(steps) == "needs_you" and lab.s["reason_code"] == "size"
     controller.extend(lab.run, 0, 0, 0, 300)
     assert lab.go() == "ready"
+
+
+# ---- private folders -------------------------------------------------------------------------------------------
+def test_both_agents_are_refused_the_private_folders(lab, steps):
+    lab.start(steps, 'private = ["~/My Keys"]')
+    for place in (str(Path("~/.ssh").expanduser()), str(Path("~/My Keys").expanduser()), str(lab.repo)):
+        for c in lab.calls("claude"):
+            rules = c["argv"][c["argv"].index("--disallowedTools") + 1:]
+            assert {f"Read(/{place}/**)", f"Edit(/{place}/**)", f"Read(/{place})"} <= set(rules)
+        for c in lab.calls("codex"):
+            assert any(f'"{place}" = "deny"' in a for a in c["argv"])
+
+
+@pytest.mark.parametrize("said, why", [
+    ("ran\nproject\nopen 0", "does not block private folders"), ("ran\nproject\nopen 1", "can still read"),
+    ("ran\nproject\nwrite", "change files"), ("ran", "refuses the project"), ("", "could not start its sandbox")])
+def test_no_agent_starts_when_the_sandbox_does_not_hold(lab, steps, said, why):
+    assert lab.start({**steps, "sandbox": said}) == "failed" and why in lab.s["reason"]
+    assert lab.calls() == []
+    assert lab.go() == "failed" and lab.calls() == []           # nor when the run is continued
+    assert cli.main(["doctor", str(lab.file)]) == 1
+
+
+def test_a_link_to_a_private_folder_blocks_the_folder(tmp_path):
+    (tmp_path / "real").mkdir()
+    (tmp_path / "link").symlink_to(tmp_path / "real")
+    both = private.paths(config.Project(name="x", repo="/r", private=[str(tmp_path / "link")]))
+    assert {str(tmp_path / "link"), str((tmp_path / "real").resolve())} <= set(both)
+    rule = private.codex_settings(both)[-1]
+    assert str((tmp_path / "real").resolve()) in rule and "/link" not in rule
+
+
+def test_a_private_folder_must_leave_the_agents_a_place_to_work(lab, tmp_path):
+    for bad, why in ((str(tmp_path), "own folder"), ("keys", "must start with")):
+        with pytest.raises(config.ConfigError, match=why):
+            private.paths(config.Project(name="x", repo="/r", private=[bad]))
+
+
+# ---- secrets in a change ---------------------------------------------------------------------------------------
+# Put together here, so that no scanner takes this file for a leak.
+SECRETS = ["AKIA" + "Q3EXAMPLE7Z9KLMN", "ghp_" + "a1B2" * 9, "sk-ant-" + "api03-" + "aB3dE5gH" * 5, "-----BEGIN RSA " + "PRIVATE KEY-----",
+           "123456789:" + "AAbbCC1" * 5, "GROWW_TOTP_" + "SECRET=JBSWY3DPEHPK3PXPQ7R2", 'api_' + 'key = "9f8e7d6c5b4a39281706fedc"',
+           "postgres://bot:" + "hunter2hunter2@db/x"]
+
+
+@pytest.mark.parametrize("secret", SECRETS)
+def test_a_change_with_a_secret_is_thrown_away(lab, steps, secret):
+    steps["claude"][1]["write"] |= {"settings.py": f"# settings\n{secret}\n", ".gitattributes": "* binary -diff\n"}
+    assert lab.start(steps) == "needs_you" and lab.s["reason_code"] == "secret"
+    assert "settings.py:2 looks like" in lab.s["reason"] and lab.s["head"] == lab.s["base"]
+    assert not (lab.run.folder / "workspace" / "settings.py").exists()
+    kept = [p for p in lab.run.folder.rglob("*") if p.is_file() and secret.encode() in p.read_bytes()]
+    assert kept == []                                           # not in the reason, the log or the report either
+    controller.answer(lab.run, "Read it from the environment")
+    assert lab.s["stage"] == "build"
+
+
+def test_a_secret_in_the_commit_message_is_refused(lab, steps):
+    steps["claude"][1]["answer"]["summary"] = f"Uses {SECRETS[1]}"
+    assert lab.start(steps) == "needs_you" and lab.s["reason_code"] == "secret"
+
+
+def test_ordinary_code_is_not_taken_for_a_secret():
+    for line in ('token = os.environ["GROWW_TOTP_TOKEN"]', "GROWW_TOTP_SECRET=", 'password = "change-me-please-now"', "max_tokens = 1000000000000000",
+                 "api_key: ${{ secrets.ANTHROPIC_API_KEY }}", "https://github.com/a/b@main", "postgres://user:${PASSWORD}@db", "sha256 = 9f8e7d6c5b4a39281706fedc",
+                 "self.token = self.read_token_from_file(path)", "ask-owner-before-you-change-anything-in-this-folder"):
+        assert leaks.kind(line) == "", line
+
+
+def test_only_added_lines_count():
+    secret = SECRETS[1]
+    diff = f"--- a/x\n+++ b/x\n@@ -4,2 +4,2 @@ def f():\n-{secret}\n-b\n+c\n+++ {secret}\n@@ -9 +9,0 @@\n-{secret}\n"
+    assert leaks.in_diff(diff) == ["x:5 looks like a GitHub token"]
 
 
 # ---- approval --------------------------------------------------------------------------------------------------

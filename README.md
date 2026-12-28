@@ -30,7 +30,7 @@ The demo uses stand-in agents with fixed answers on a throwaway project. The com
 ccloop init myapp --repo ~/code/myapp --test "python -m pytest -q"
 ```
 
-4. Fill in three files there: `project.toml` (protected files, limits), `context.md` (facts an agent would get wrong from the code alone) and `Containerfile` (what your tests need).
+4. Fill in three files there: `project.toml` (private folders, protected files, limits), `context.md` (facts an agent would get wrong from the code alone) and `Containerfile` (what your tests need).
 5. Then:
 
 ```bash
@@ -62,7 +62,10 @@ ccloop start myapp --brief example     # a file in the project's briefs/ folder
 
 - **Your checkout is only read.** Agents work in a private copy without any `.git`.
 - **Claude has no shell.** It can read, search and, in the build step, edit files in that copy.
-- **Codex is in its read-only sandbox.**
+- **Codex is in its read-only sandbox,** without web search.
+- **Neither agent can read your private folders:** your own checkout, `~/.ssh`, `~/.aws`, `~/.claude` and the like (the full list is `ALWAYS` in `ccloop/private.py`), plus what you list under `private`. For Codex the operating system refuses it, whatever program tries.
+- **That is tried before any agent starts,** at every start and resume, by asking your own Codex to read a private file. If the read works, nothing starts.
+- **A change that adds a password, key or token is thrown away** and waits for you. The report names the file, line and kind, never the value.
 - **Neither agent loads your MCP servers, hooks or personal settings,** so no broker or cloud tools.
 - **Both agents get the same instructions,** taken from the base commit. Claude cannot rewrite the rules that Codex reviews by.
 - **Tests run on a clean copy of one exact commit,** in a container without network or credentials. What an agent says about tests is never used.
@@ -75,7 +78,8 @@ ccloop start myapp --brief example     # a file in the project's briefs/ folder
 
 ## What this does not protect against
 
-- **Codex can read files outside the project.** Its sandbox stops writing and network access, not reading, and what it reads can end up in its prompt. Keep important keys off this computer, or run ccloop as a separate user.
+- **Codex can still read files outside the project that are not in a private folder.** It cannot write them or go online, but what it reads can end up in its prompt. List every folder that holds something private, and keep important keys off this computer.
+- **The secret check knows common formats only.** It misses others, and it does not look at what was in the project before the change.
 - **The terminal check is a speed bump.** A program running as you could imitate a person. Branch protection on GitHub is the stronger gate (for a private repository it needs a paid GitHub plan).
 - **The log shows tampering, it does not prevent it.** Whoever can rewrite the whole run folder can rebuild it.
 - **`isolation = "none"` runs agent-written code as you.** Use it only for the demo.
