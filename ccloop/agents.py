@@ -1,7 +1,8 @@
 """How Claude Code and Codex are started. Neither can run a program that changes anything.
 
 Claude  has no shell at all: it reads, searches and, in the build step only, edits files in the workspace.
-Codex   runs in its read-only sandbox.
+Codex   runs in its read-only sandbox, without web search.
+Neither can read the private folders in `private.py`, or your own checkout.
 Both start without your MCP servers, hooks, skills or personal settings (so no broker or cloud tools), without
 saved sessions, and with a cleaned environment. All they know is what is in the prompt and the workspace.
 """
@@ -9,7 +10,7 @@ import json
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from . import process
+from . import private, process
 from .config import Project
 
 CLAUDE_ENV = ("ANTHROPIC_API_KEY", "CLAUDE_CODE_OAUTH_TOKEN", "CLAUDE_CONFIG_DIR")
@@ -31,13 +32,17 @@ def claude_command(project: Project, schema: dict, edit: bool, model: str, usd: 
             "--model", model,
             "--tools", "Read,Grep,Glob,Edit,Write" if edit else "Read,Grep,Glob",
             "--permission-mode", "acceptEdits" if edit else "dontAsk", "--permission-prompts", "none",
+            "--disallowedTools", *private.claude_rules(private.paths(project)),
             "--setting-sources", "", "--strict-mcp-config", "--disable-slash-commands", "--no-session-persistence",
             "--max-budget-usd", f"{usd:.2f}"]
 
 
 def codex_command(project: Project, schema_file: Path, answer_file: Path, workspace: Path) -> list[str]:
     model = ["--model", project.codex.model] if project.codex.model else []
-    return [*project.codex.command, "exec", "--sandbox", "read-only", "--ephemeral", "--ignore-user-config",
+    # No `--sandbox read-only` here: it would switch the private folders off. The settings below are that same
+    # sandbox plus those folders, and `private.check` proves both before any agent starts.
+    return [*project.codex.command, "exec", *private.codex_settings(private.paths(project)),
+            "-c", 'approval_policy="never"', "-c", 'web_search="disabled"', "--ephemeral", "--ignore-user-config",
             # The workspace's AGENTS.md may have been edited by Claude in this run. The copy from the base commit is
             # in the prompt already; Codex must not also read the edited one.
             "--ignore-rules", "-c", "project_doc_max_bytes=0", "--skip-git-repo-check", "--color", "never", "--json", *model,

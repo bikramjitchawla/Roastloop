@@ -17,6 +17,9 @@ def main() -> int:
     if argv == ["--version"]:
         print(f"stand-in {who}")
         return 0
+    if argv[:1] == ["sandbox"]:         # a sandbox that works, unless the scenario says what it prints instead
+        print(json.loads(scenario.read_text()).get("sandbox", "ran\nproject"))
+        return 0
     prompt = sys.stdin.read()
     calls = scenario.with_suffix(".calls.jsonl")
     done = [json.loads(x) for x in calls.read_text().splitlines()] if calls.exists() else []
