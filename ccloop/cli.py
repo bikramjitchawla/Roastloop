@@ -9,7 +9,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from . import __version__, controller, gitops, process, report, store, verify
+from . import __version__, controller, gitops, private, process, report, store, verify
 from .config import ConfigError, Project, load
 from .controller import Controller
 from .gitops import GitError, Workspace
@@ -263,6 +263,14 @@ def cmd_doctor(a) -> int:
             line(False, str(e))
     else:
         print("- NOTE     tests run directly on this computer (verify.isolation = \"none\"), with your user's access")
+    try:
+        problems = private.check(project)
+        for text in problems:
+            line(False, text)
+        if not problems:
+            line(True, f"Codex's sandbox cannot read your {len(private.paths(project))} private paths or change files (tried just now)")
+    except ConfigError as e:
+        line(False, str(e))
     print("- NOTE     sign-in is not checked here: run `claude` and `codex login` once yourself")
     return 0 if ok else 1
 

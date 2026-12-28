@@ -13,7 +13,7 @@ import secrets
 from datetime import datetime
 from pathlib import Path
 
-from . import agents, gitops, report, schema, verify
+from . import agents, gitops, leaks, private, report, schema, verify
 from .config import Limits, Project
 from .gitops import GitError, Workspace
 from .process import Stopped
@@ -103,6 +103,7 @@ class Controller:
             self.s.update(status="running", reason="", reason_code="")
             self.run.save()
             try:
+                self._check_sandbox()
                 while self.s["status"] == "running":
                     if self.run.stop_requested():
                         raise Stopped
@@ -120,6 +121,13 @@ class Controller:
         if self.ws.head() != self.s["head"]:
             self.run.event("recovered", note="a commit that was never recorded was dropped", commit=self.ws.head())
         self.ws.reset(self.s["head"])
+
+    def _check_sandbox(self) -> None:
+        """Every time work starts or continues: a Codex update or a new folder may have changed the answer."""
+        problems = private.check(self.project)
+        self.run.event("sandbox_check", ok=not problems, problems=problems)
+        if problems:
+            raise Pause("failed", "; ".join(problems), "sandbox")
 
     def _pause(self, status: str, reason: str, code: str) -> None:
         self.s.update(status=status, reason=reason, reason_code=code)
@@ -256,6 +264,13 @@ class Controller:
             raise Pause("needs_you", "the change touched files it must not: " + "; ".join(bad), "forbidden")
         if not changes:
             return None
+        found = leaks.in_diff(self.ws.added_lines())
+        if said := leaks.kind(summary):
+            found.append(f"the commit message looks like it holds {said}")
+        if found:
+            self.ws.reset(self.s["head"])
+            self.run.event("secret_refused", problems=found)
+            raise Pause("needs_you", "the change seems to add a secret, so it was thrown away: " + "; ".join(found[:10]), "secret")
         title = ("Fix: " if fixing else "") + self.s["title"]
         commit = self.ws.commit(f"{title}\n\n{summary}\n\nccloop run {self.s['id']}", "Claude (ccloop)")
         step = self.run.folder / "steps" / f"{self.s['steps']:02d}-{'fix' if fixing else 'build'}" / "change.diff"
@@ -490,7 +505,7 @@ def _continue(run: Run, count: bool = False) -> None:
     elif s["stage"] in ("design", "design_review"):
         s["stage"] = "design" if pending("design") else "build"
         s["design_rounds"] += count and why == "rounds"
-    elif pending("code") or s["test_log"] or why in ("no_change", "forbidden"):
+    elif pending("code") or s["test_log"] or why in ("no_change", "forbidden", "secret"):
         s["stage"] = "build"
         s["fix_rounds"] += count and why == "rounds"
     else:
