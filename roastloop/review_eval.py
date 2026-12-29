@@ -77,9 +77,18 @@ def load_cases(folder: Path = CASES) -> list[Case]:
     return out
 
 
+# Until December 2026 one number stood for the cases and the instructions together: here it is taken apart again.
+OLD = {"1a725bca9447": ("b3cb1426637b", "first"), "1938f2fad3de": ("b3cb1426637b", "tests first")}
+
+
+def instructions() -> str:
+    """Which instructions the reviewer had. With the same cases, two of these can be compared: that shows what new instructions do."""
+    return hashlib.sha256((controller.ROLES / "reviewer.md").read_bytes()).hexdigest()[:12]
+
+
 def fingerprint(cases: list[Case]) -> str:
-    """Two results can be compared only when the cases and the reviewer's instructions were the same."""
-    h = hashlib.sha256((controller.ROLES / "reviewer.md").read_bytes())
+    """Two results can be compared only when the cases were the same."""
+    h = hashlib.sha256()
     for c in cases:
         for p in sorted(x for x in c.folder.rglob("*") if x.is_file() and "__pycache__" not in x.parts):
             h.update(f"{c.name}/{p.relative_to(c.folder)}".encode() + b"\0" + p.read_bytes())
@@ -119,8 +128,8 @@ def review(case: Case, version: str, codex: Codex, hidden: list[str], minutes: f
         with run.lock():
             for name, text in case.files(version).items():
                 (c.ws.tree / name).write_text(text, encoding="utf-8")
-            head = c._commit(case.summary, False) if run.new_step("build") else ""
-            run.state.update(design=case.design, summary=case.summary, head=head, verified=head, stage="review")
+            head = c._commit({"summary": case.summary}, False) if run.new_step("build") else ""
+            run.state.update(design=case.design, summary=case.summary, remarks=[], head=head, verified=head, stage="review")
             run.save()
             why = ""
             try:
@@ -171,7 +180,7 @@ def run_eval(codex: Codex, cases: list[Case], trials: int, max_reviews: int, min
     folder = results_folder()
     folder.mkdir(parents=True, exist_ok=True)
     hidden = answers(cases)
-    out = {"at": store.now(), "model": codex.model, "effort": codex.effort, "cases": fingerprint(cases), "trials": trials, "planned": planned, "results": []}
+    out = {"at": store.now(), "model": codex.model, "effort": codex.effort, "cases": fingerprint(cases), "instructions": instructions(), "trials": trials, "planned": planned, "results": []}
     path = folder / f"{out['at'].replace(':', '')}.json"
     failed = 0
     save = lambda: write_atomic(path, json.dumps({**out, "score": score(out["results"])}, indent=2, ensure_ascii=False))
@@ -219,6 +228,9 @@ def results() -> list[dict]:
         try:
             o = json.loads(path.read_text(encoding="utf-8"))
             o["score"]["caught"]["n"]
+            if o["cases"] in OLD:
+                o["cases"], o["instructions"] = OLD[o["cases"]]
+            o.setdefault("instructions", "")
             out.append({**o, "id": path.stem, "running": running(path)})
         except (OSError, ValueError, KeyError, TypeError):
             continue
@@ -259,8 +271,8 @@ def history() -> str:
     for o in results()[::-1]:
         s = o["score"]
         rows.append(f"- {o['at'][:16].replace('T', ' ')}  {o['model'] or 'default'} ({o['effort'] or 'default'})  caught {s['caught']['n']}/{s['caught']['of']}, "
-                    f"false alarms {s['false_alarms']['n']}/{s['false_alarms']['of']}, {s['tokens']:,} tokens  [cases {o['cases']}]" + ("  still running" if o["running"] else ""))
-    return report.clean("\n".join([*rows, "- Compare only lines with the same cases."] if rows else ["- No results yet"]))
+                    f"false alarms {s['false_alarms']['n']}/{s['false_alarms']['of']}, {s['tokens']:,} tokens  [cases {o['cases']}, instructions {o['instructions'] or 'unknown'}]" + ("  still running" if o["running"] else ""))
+    return report.clean("\n".join([*rows, "- Compare only lines with the same cases. Between different instructions, the difference shows what the instructions do."] if rows else ["- No results yet"]))
 
 
 def prove(case: Case, python: str) -> list[str]:

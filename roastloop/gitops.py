@@ -112,6 +112,10 @@ class Workspace:
         self.git("add", "-A", "--", ".")
         return self._changes("--cached", "HEAD")
 
+    def differs(self, base: str) -> bool:
+        """Is anything staged that is not in `base` already?"""
+        return bool(self._changes("--cached", base))
+
     def changes(self, base: str, head: str) -> list[Change]:
         return self._changes(base, head)
 
@@ -128,11 +132,15 @@ class Workspace:
             out.append(Change(path, kind[0], mode, counts.get(path, 0)))
         return out
 
-    def commit(self, message: str, author: dict) -> str:
+    def commit_on(self, base: str, message: str, author: dict, keep: str) -> str:
+        """What is staged, as one single commit on top of `base`. Earlier rounds stay in the run's own repository, under
+        refs/roastloop/rounds/."""
         who = _env(GIT_AUTHOR_NAME=author["name"], GIT_AUTHOR_EMAIL=author["email"],
                    GIT_COMMITTER_NAME=author["name"], GIT_COMMITTER_EMAIL=author["email"])
-        self.git("commit", "-q", "--no-verify", "-m", message, env=who)
-        return self.head()
+        commit = self.git("commit-tree", self.git("write-tree").strip(), "-p", base, "-m", message, env=who).strip()
+        self.git("update-ref", f"refs/roastloop/rounds/{keep}", commit)
+        self.git("update-ref", f"refs/heads/{self.branch}", commit)
+        return commit
 
     def diff(self, base: str, head: str) -> str:
         return self.git("diff", "--no-color", "--no-ext-diff", "--no-textconv", "--no-renames", base, head)

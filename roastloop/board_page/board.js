@@ -265,10 +265,11 @@ function showEvals() {
     make('div', { class: 'measures' }, measure('Broken changes caught', e.caught, 'go', 'more is better'), measure('Caught for the right reason', e.right_place, 'go', ''), measure('Good changes blocked', e.false_alarms, 'stop', 'fewer is better')),
     evals.length > 1 && make('h2', {}, 'Side by side'),
     evals.length > 1 && make('div', { class: 'compare' }, ...evals.map((x) => make('button', { class: 'result', type: 'button', 'data-key': x.id, 'aria-current': String(x.id === e.id), onclick: () => { picked = x.id; result = null; update() } },
-      make('span', {}, make('b', {}, `${x.model}, ${x.effort}`), make('small', {}, day(x.at) + (x.running ? ', running' : '') + (x.cases !== e.cases ? ', other cases' : ''))),
+      make('span', {}, make('b', {}, `${x.model}, ${x.effort}`), make('small', {}, day(x.at) + (x.running ? ', running' : '') + (x.cases !== e.cases ? ', other cases' : x.instructions !== e.instructions ? ', other instructions' : ''))),
       ...[['Caught', x.caught, 'go'], ['Wrongly blocked', x.false_alarms, 'stop']].map(([name, s, colour]) => make('span', {}, `${name} ${s.n} of ${s.of}`, range(s, colour))),
       make('small', {}, `${x.done} reviews`)))),
-    others > 0 && make('p', { class: 'quiet' }, 'Results marked "other cases" had different changes or instructions, so their numbers cannot be compared with this one.'),
+    evals.some((x) => x.cases === e.cases && x.instructions !== e.instructions) && make('p', { class: 'quiet' }, 'Results marked "other instructions" had the same changes, but the reviewer was told something else. The difference shows what that did.'),
+    others > 0 && make('p', { class: 'quiet' }, 'Results marked "other cases" had different changes, so their numbers cannot be compared with this one.'),
     e.caught.of + e.false_alarms.of < 40 && make('p', { class: 'quiet' }, 'With this few reviews, a difference of one or two says nothing. The pale bar shows where the true value probably is.'),
     ...EVAL_GROUPS.map(([id, title, mood]) => {
       const rows = e.reviews.filter((r) => r.group === id)

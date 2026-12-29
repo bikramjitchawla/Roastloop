@@ -28,7 +28,7 @@ def test_commits_are_in_your_name(lab, steps, monkeypatch, tmp_path):
     monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(tmp_path / "gitconfig"))
     assert lab.start(steps) == "ready"
     log = Workspace(lab.run.folder, lab.s["branch"]).git("log", "--format=%an <%ae>, %cn <%ce>%n%b", f"{lab.s['base']}..{lab.s['head']}")
-    assert log.count("Asha Rao <asha@example.com>, Asha Rao <asha@example.com>") == 2
+    assert log.count("Asha Rao <asha@example.com>, Asha Rao <asha@example.com>") == 1
     assert "Claude" not in log and f"roastloop run {lab.s['id']}" in log
     assert [e["data"]["agent"] for e in lab.run.events() if e["kind"] == "answer"] == ["claude", "codex"] * 3
 

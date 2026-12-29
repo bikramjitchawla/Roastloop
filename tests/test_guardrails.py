@@ -198,7 +198,7 @@ def test_a_new_commit_cancels_the_chance_to_approve(lab, steps, person):
     ws = gitops.Workspace(lab.run.folder, lab.s["branch"])
     (ws.tree / "stats.py").write_text("print('slipped in')\n")
     ws.stage()
-    ws.commit("later", {"name": "someone", "email": "someone@example.com"})
+    ws.commit_on(lab.s["head"], "later", {"name": "someone", "email": "someone@example.com"}, "99-later")
     person(lab.s["head"][:8])
     assert cli.main(["approve", lab.s["id"]]) == 2
     with pytest.raises(RunError, match="not the one that was tested"):
@@ -315,17 +315,17 @@ def test_stop_and_resume(lab, steps):
 
 @pytest.mark.parametrize("moment", ["before_commit", "after_commit"])
 def test_a_crash_in_the_middle_loses_nothing(lab, steps, monkeypatch, moment):
-    real = gitops.Workspace.commit
+    real = gitops.Workspace.commit_on
 
     def crash(self, *a):
         if moment == "after_commit":
             real(self, *a)
         raise MemoryError
 
-    monkeypatch.setattr(gitops.Workspace, "commit", crash)
+    monkeypatch.setattr(gitops.Workspace, "commit_on", crash)
     with pytest.raises(MemoryError):
         lab.start(steps)
-    monkeypatch.setattr(gitops.Workspace, "commit", real)
+    monkeypatch.setattr(gitops.Workspace, "commit_on", real)
     lab.run = store.runs()[0]
     with open(lab.run.folder / "events.jsonl", "a") as f:
         f.write('{"half a line')
@@ -335,7 +335,7 @@ def test_a_crash_in_the_middle_loses_nothing(lab, steps, monkeypatch, moment):
     assert lab.go() == "ready"
     assert lab.run.audit() == []
     log = lab.git("-C", str(lab.run.folder / "repo.git"), "rev-list", f"{lab.s['base']}..{lab.s['head']}").split()
-    assert len(log) == 2
+    assert log == [lab.s["head"]]
 
 
 def test_one_controller_at_a_time(lab, steps):
@@ -710,3 +710,54 @@ def test_an_agent_can_neither_land_nor_use_resume_to_get_past_you(lab, steps, pe
     monkeypatch.setenv("CODEX_THREAD_ID", "1")
     before = len(lab.calls())
     assert cli.main(command) == 2 and "for you to do yourself" in capsys.readouterr().err and len(lab.calls()) == before
+
+
+# ---- one commit ------------------------------------------------------------------------------------------------
+def test_the_one_commit_you_approve_is_the_one_that_was_tested_and_reviewed(lab):
+    """However many rounds it took. If the rounds were folded together after the review, this would fail."""
+    assert lab.start(demo.scenario(True), "[tdd]\nfirst = true") == "ready"
+    ws, head, base = gitops.Workspace(lab.run.folder, lab.s["branch"]), lab.s["head"], lab.s["base"]
+    assert ws.git("rev-list", f"{base}..{head}").split() == [head] and ws.git("rev-parse", f"{head}^").strip() == base
+    kinds = {k: [e["data"] for e in lab.run.events() if e["kind"] == k] for k in ("commit", "checks", "places")}
+    assert kinds["checks"][-1]["commit"] == kinds["places"][-1]["commit"] == kinds["commit"][-1]["commit"] == head == lab.s["reviewed"]
+    assert f"All checks passed on commit {head}" in lab.calls("codex")[-1]["prompt"]
+    order = [e["kind"] for e in lab.run.events() if e["kind"] in ("commit", "checks", "answer")]
+    assert order[-3:] == ["commit", "checks", "answer"]          # nothing is committed after the last tests and review
+    assert controller.approve(lab.run, head)["commit"] == head
+
+
+def test_every_round_stays_in_the_run_folder(lab):
+    lab.start(demo.scenario(True), "[tdd]\nfirst = true")
+    ws = gitops.Workspace(lab.run.folder, lab.s["branch"])
+    rounds = [x.split() for x in ws.git("for-each-ref", "--format=%(refname:lstrip=3) %(objectname)", "refs/roastloop/rounds").splitlines()]
+    made = [e["data"]["commit"] for e in lab.run.events() if e["kind"] == "commit"]
+    assert [c for _, c in rounds] == made and [n.split("-")[1] for n, _ in rounds] == ["tests", "build", "fix"]
+    diffs = sorted(lab.run.folder.glob("steps/*/change.diff"))
+    assert len(diffs) == 3 and "+    if numbers == []:" in diffs[1].read_text() and "-    if numbers == []:" in diffs[2].read_text() and lab.run.audit() == []
+
+
+def test_a_commit_message_is_about_the_change_only(lab, steps):
+    steps["claude"][2]["answer"] |= {"title": "Return 0.0 for every empty sequence.", "notes": "The owner may want None instead.",
+                                     "summary": "I have no shell, so I could not run the tests. An empty tuple crashed as well. The tests were not run."}
+    lab.start(steps)
+    ws = gitops.Workspace(lab.run.folder, lab.s["branch"])
+    assert ws.git("log", "-1", "--format=%B", lab.s["head"]).strip() == f"Return 0.0 for every empty sequence\n\nAn empty tuple crashed as well.\n\nroastloop run {lab.s['id']}"
+    page = (lab.run.folder / "report.md").read_text()
+    for kept in ("The owner may want None instead.", "I have no shell", "The tests were not run."):
+        assert kept in page and kept in lab.calls("codex")[-1]["prompt"]
+
+
+@pytest.mark.parametrize("said, title", [({"title": "x" * 101}, "T"), ({"title": " "}, "T"), ({"title": "I fixed it"}, "T"), ({}, "T"), ({"title": "Close\nshorts"}, "Close shorts")])
+def test_the_title_of_a_commit(said, title):
+    assert controller.message({"summary": "", **said}, "T") == (title, "", "")
+
+
+def test_a_secret_in_the_title_is_caught_too(lab, steps):
+    steps["claude"][1]["answer"]["title"] = "Use ghp_" + "a1B2" * 9
+    assert lab.start(steps) == "needs_you" and lab.s["reason_code"] == "secret" and lab.s["head"] == lab.s["base"]
+
+
+def test_a_change_that_is_taken_back_completely_comes_to_you(lab, steps):
+    steps["claude"][2]["write"] = {"stats.py": demo.CODE, "test_stats.py": demo.TEST}
+    assert lab.start(steps) == "needs_you" and "took the whole change back" in lab.s["reason"]
+    assert (lab.run.folder / "workspace" / "stats.py").read_text() == demo.FIRST         # the last round is still there

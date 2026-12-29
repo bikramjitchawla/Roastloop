@@ -156,3 +156,15 @@ def test_an_eval_without_a_single_review_leaves_nothing(run, monkeypatch):
     monkeypatch.setattr(review_eval, "review", stop)
     run("good")
     assert list(review_eval.results_folder().iterdir()) == []
+
+
+def test_new_instructions_can_be_compared_with_old_ones_on_the_same_cases(run, monkeypatch):
+    out = run("good", most=2)
+    path = review_eval.results_folder() / "2026-01-01T000000+0000.json"
+    old = {**json.loads(open(out["path"]).read()), "cases": "1a725bca9447"}
+    del old["instructions"]
+    path.write_text(json.dumps(old))                # as it was written before the two were kept apart
+    new, before = review_eval.results()
+    assert new["cases"] == before["cases"] == review_eval.fingerprint(load_cases()) and new["instructions"] != before["instructions"]
+    monkeypatch.setattr(review_eval, "instructions", lambda: "changed")
+    assert review_eval.fingerprint(load_cases()) == new["cases"]

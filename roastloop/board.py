@@ -279,7 +279,7 @@ def lists() -> list[dict]:
 
 def _eval_row(o: dict) -> dict:
     s = o["score"]
-    return {"id": o["id"], "at": o["at"], "model": report.clean(o["model"] or "the default model"), "effort": report.clean(o["effort"] or "default"), "cases": report.clean(o["cases"]),
+    return {"id": o["id"], "at": o["at"], "model": report.clean(o["model"] or "the default model"), "effort": report.clean(o["effort"] or "default"), "cases": report.clean(o["cases"]), "instructions": report.clean(o["instructions"]),
             "running": o["running"], "done": len(o["results"]), "planned": o["planned"], "tokens": s["tokens"], "no_answer": s["no_answer"],
             **{k: s[k] for k in ("caught", "right_place", "false_alarms")}}
 

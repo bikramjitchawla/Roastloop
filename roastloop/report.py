@@ -99,6 +99,8 @@ def text(run, ws) -> str:
             out += ["", "## Questions for you", "", *[f"- {q}" for q in s["design"]["questions"]]]
     if s["summary"]:
         out += ["", "## What Claude says it did", "", s["summary"]]
+    if s.get("remarks"):
+        out += ["", "## What Claude adds (not in the commit message)", "", *[f"- {' '.join(x.split())}" for x in s["remarks"]]]
     if s["findings"]:
         out += ["", "## Findings", ""]
         for x in s["findings"]:
