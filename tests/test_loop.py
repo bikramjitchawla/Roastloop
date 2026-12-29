@@ -179,3 +179,10 @@ def test_the_old_folder_is_taken_over_once(tmp_path, monkeypatch, capsys):
 def test_the_size_of_a_change_is_no_reason_to_stop(lab, steps):
     steps["claude"][1]["write"]["notes.txt"] = "line\n" * 5000
     assert lab.start(steps) == "ready"
+
+
+def test_runs_started_in_the_same_second_stay_in_order(lab, steps):
+    lab.start(steps)
+    project = controller.Project.from_dict(lab.s["project"])
+    ids = [controller.create_run(project, f"# Task {n}\n\n## Done when\n\n- x\n").state["id"] for n in "cab"]
+    assert [r.state["id"] for r in store.runs()][1:] == ids

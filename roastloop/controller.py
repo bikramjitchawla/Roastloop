@@ -67,7 +67,7 @@ def create_run(project: Project, brief: str) -> Run:
     _own_context(project)               # a missing file is said before there is a run
     run_id = f"{datetime.now():%Y%m%d-%H%M%S}-{slug(title)}-{secrets.token_hex(2)}"
     run = Run.create(home() / "runs" / project.name / run_id, {
-        "id": run_id, "title": title, "created": now(), "author": gitops.owner(project.repo), "project": project.to_dict(),
+        "id": run_id, "title": title, "created": now("microseconds"), "author": gitops.owner(project.repo), "project": project.to_dict(),
         "status": "running", "stage": "baseline", "reason": "", "reason_code": "",
         "base": commit, "head": commit, "branch": f"roastloop/{run_id}",
         "verified": None, "reviewed": None, "steps": 0, "calls": 0, "usd": 0.0, "tokens": 0,
