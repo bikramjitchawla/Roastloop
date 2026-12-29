@@ -50,6 +50,19 @@ roastloop start myapp --brief example     # a file in the project's briefs/ fold
 - The agents use your own Claude and Codex plans or API keys.
 - Your own request, without a file: `roastloop start myapp --ask "..." --done "..." --done "..."`.
 
+### Attach reference material
+
+```bash
+roastloop start myapp --brief example --attach ~/notes/fees.md --attach https://example.com/api/orders
+```
+
+- **Roastloop fetches it, never an agent.** Both agents get the same copy, marked as information and not as instructions. For a web page that is its text.
+- **The copy is kept** in the run folder under `attachments/`, and its source and sha256 are in the log. What follows `?` in an address is left out there, because it can hold a key.
+- **Refused:** files in private folders (your own checkout and what you list under `private`), files such as `.env` and `*.pem`, anything in which the secret check finds something, addresses that are not https, and addresses inside your own network or computer.
+- **Limits:** 5 attachments, 50,000 bytes of text each, 100,000 together. It is part of every call to an agent, so long material costs more.
+- **Pages that need a sign-in** cannot be fetched. Save the part that matters as a file.
+- An attachment can still try to talk an agent into something. Both are told not to follow it, and everything they do is checked as always, but attach only what you would trust as a source.
+
 ## Commands
 
 | Command | What it does |
@@ -336,6 +349,7 @@ No agent can approve for you, and the board cannot either. Use an SSH app on the
 - `~/.roastloop/projects/<name>/`: settings, the context both agents share, and briefs
 - `roastloop/roles/`: what each role is told
 - `roastloop/controller.py`: the referee
+- `roastloop/attach.py`: reference material, and what may not be attached
 - `roastloop/tdd.py`: the proof that the tests are worth something
 - `roastloop/suggest.py`, `roastloop/todo.py`: finding work, and the to-do list
 - `roastloop/board.py`, `roastloop/board_page/`: the board

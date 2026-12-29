@@ -64,6 +64,8 @@ def next_steps(run) -> list[str]:
                 "rounds": [f"Give guidance and one more try: `roastloop answer {i} \"...\"`",
                            f"Or settle a finding: `roastloop rule {i} <finding> drop --note \"...\"`"],
                 }.get(s["reason_code"], [f"Give guidance and one more try: `roastloop answer {i} \"...\"`"]) + [f"Then: `roastloop resume {i}`"]
+    if s["reason_code"] == "setup":
+        return ["Start it again with `roastloop start`: nothing was done in this one"]
     if s["status"] in ("stopped", "failed") or run.paused():
         return [f"Continue where it left off: `roastloop resume {i}`"]
     return []
@@ -91,6 +93,8 @@ def text(run, ws) -> str:
         for c in f["changes"]:
             marks = [m for m, on in (("PROTECTED", c.path in f["protected"]), ("existing test edited", c.path in f["tests"])) if on]
             out.append(f"- `{c.path}`: {gitops_kind(c)}" + (f" ({', '.join(marks)})" if marks else ""))
+    if s.get("attached"):
+        out += ["", "## Reference material", "", *[f"- {a['source']} (copy: `{a['file']}`, sha256 {a['sha256'][:12]})" for a in s["attached"]]]
     if s["design"]:
         out += ["", "## Plan", "", f"- **Cause:** {s['design']['cause']}", f"- **Approach:** {s['design']['approach']}"]
         out += [f"- **Risk:** {r}" for r in s["design"]["risks"]]
