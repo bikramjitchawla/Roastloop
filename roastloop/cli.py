@@ -1,5 +1,6 @@
 """roastloop: the commands you type."""
 import argparse
+import contextlib
 import json
 import os
 import re
@@ -9,7 +10,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from . import __version__, alerts, config, controller, gitops, models, private, process, report, ship, store, verify
+from . import __version__, alerts, config, controller, gitops, models, private, process, report, ship, store, todo, verify
 from .config import ConfigError, Project, load
 from .controller import Controller
 from .gitops import GitError, Workspace
@@ -123,13 +124,91 @@ def cmd_start(a) -> int:
         brief = f"# {a.ask}\n\n## Done when\n\n" + "\n".join(f"- {d}" for d in a.done)
     else:
         raise RunError("say what you want: --brief FILE, or --ask \"...\" with at least one --done \"...\"")
+    return work(_begin(project, brief))
+
+
+def _begin(project: Project, brief: str):
     if project.verify.isolation == "container":
         _need_image(project)
     if note := ship.before_start(project):
         print(f"- {note}")
     run = controller.create_run(project, brief)
     print(f"- Run {run.state['id']}\n- Working on a private copy of {project.repo} at {run.state['base'][:8]}")
-    return work(run)
+    return run
+
+
+def cmd_suggest(a) -> int:
+    from .suggest import Search
+    project = models.apply(load(project_file(a.project), a.repo), _wanted_models(a))
+    if project.verify.isolation == "container":
+        _need_image(project)
+    search = Search(project)
+    try:
+        found = search.run()
+    finally:
+        if search.usd:
+            print(f"- Claude used ${search.usd:.2f}")
+    if search.dropped:
+        print("- Thrown out:\n" + "\n".join(f"  - {todo.line(t, 100)}: {todo.line(why)}" for t, why in search.dropped))
+    if not found:
+        print("- No new ideas that hold")
+        return 0
+    print("\n" + "\n\n".join("\n".join(todo.describe(i)) for i in found))
+    print(f"\n- Pick:     roastloop pick {a.project} {found[0]['id']}\n- Turn down: roastloop skip {a.project} {found[-1]['id']} --why \"...\"\n- Then:     roastloop work {a.project}")
+    alerts.note(project.name, "ideas for you", f"{len(found)} new. Pick from them on the board, or with:\nroastloop todo {project.name}")
+    return 0
+
+
+def cmd_todo(a) -> int:
+    name = load(project_file(a.project)).name
+    if a.ask or a.done:
+        item = todo.add(name, a.ask or "", a.done or [])
+        print(f"- Number {item['id']} is on the to-do list")
+        return 0
+    items = todo.read(name)["items"]
+    for state, title in (("doing", "Being worked on"), ("todo", "To do, in this order"), ("idea", "Ideas to pick from")):
+        if found := [i for i in items if i["state"] == state]:
+            print(f"\n{title}\n\n" + "\n\n".join("\n".join(todo.describe(i)) for i in found))
+    if done := [i for i in items if i["state"] == "done"][-5:]:
+        print("\nDone lately\n\n" + "\n".join(f"{i['id']:>3}. {i['title']}: {i['note']}" for i in done))
+    if not any(i["state"] in todo.OPEN for i in items):
+        print(f"- Nothing on the list. Find work with `roastloop suggest {a.project}`, or add your own: roastloop todo {a.project} --ask \"...\" --done \"...\"")
+    return 0
+
+
+def cmd_pick(a) -> int:
+    items = todo.pick(load(project_file(a.project)).name, a.number)
+    print("\n\n".join("\n".join(todo.describe(i)) for i in items) + f"\n\n- On the to-do list. Start with: roastloop work {a.project}")
+    return 0
+
+
+def cmd_skip(a) -> int:
+    items = todo.skip(load(project_file(a.project)).name, a.number, a.why)
+    print("\n".join(f"- Turned down, and not suggested again: {i['title']}" for i in items))
+    return 0
+
+
+def cmd_work(a) -> int:
+    """Go through the to-do lists. Every task is an ordinary run, and it still needs your approval or that of your rules."""
+    projects = [load(project_file(name)) for name in dict.fromkeys(a.project)]
+    if len({p.name for p in projects}) < len(projects) or len({p.repo for p in projects}) < len(projects):
+        raise ConfigError("two of these use the same project: name each one once")
+
+    def go(run):
+        (run.folder / "STOP").unlink(missing_ok=True)
+        work(run)
+
+    with contextlib.ExitStack() as held:
+        for p in projects:
+            held.enter_context(todo.one_at_a_time(p.name))
+        workers = [todo.Worker(p, _begin, go) for p in projects]
+        how = todo.work(workers, not a.no_wait)
+    for w in workers:
+        if w.over and (w.did or w.broke):
+            alerts.note(w.project.name, "to-do list", f"{w.over[0].upper()}{w.over[1:]}.")
+    if how == "stopped":
+        print(f"- Stopped. Go on with: roastloop work {' '.join(a.project)}")
+    return {"done": 1 if any(w.broke for w in workers) else 0, "waiting": 3, "stopped": 4}[how]
 
 
 def cmd_resume(a) -> int:
@@ -434,6 +513,14 @@ def parser() -> argparse.ArgumentParser:
     add("models", cmd_models, "Show or change which models a project uses", project, *models_for)
     add("start", cmd_start, "Start a run", project, repo, *models_for, (["--brief"], {"help": "a brief file, or its name in the project's briefs/"}),
         (["--ask"], {"help": "what you want, in one line"}), (["--done"], {"action": "append", "help": "a point that must be true at the end (repeat it)"}))
+    many = (["number"], {"type": int, "nargs": "+", "help": "the numbers on the list"})
+    add("suggest", cmd_suggest, "Let Claude look for work and Codex check it. Nothing is changed, and you pick", project, repo, *[m for m in models_for if m[0][0] != "--build"])
+    add("todo", cmd_todo, "Show the ideas and the to-do list, or add a task of your own", project,
+        (["--ask"], {"help": "what you want, in one line"}), (["--done"], {"action": "append", "help": "a point that must be true at the end (repeat it)"}))
+    add("pick", cmd_pick, "Put ideas on the to-do list", project, many)
+    add("skip", cmd_skip, "Turn ideas down, so that they are not suggested again", project, many, (["--why"], {"default": "", "help": "Claude sees this next time"}))
+    add("work", cmd_work, "Work through the to-do list, one task at a time", (["project"], {"nargs": "+", "help": "one or more projects"}),
+        (["--no-wait"], {"action": "store_true", "help": "end instead of waiting for your decision or for tomorrow"}))
     add("status", cmd_status, "List the runs, or show one", (["run"], {"nargs": "?"}))
     add("board", cmd_board, "Watch the work in your browser (it only shows, it cannot decide)",
         (["--port"], {"type": int, "default": 5299}), (["--no-open"], {"action": "store_true", "help": "print the address, open nothing"}),

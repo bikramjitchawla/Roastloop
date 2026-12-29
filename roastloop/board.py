@@ -19,7 +19,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
-from . import controller, models, phone, qr, report, rules, ship, store
+from . import controller, models, phone, qr, report, rules, ship, store, todo
 from .config import Project
 from .gitops import GitError, Workspace
 
@@ -248,6 +248,18 @@ def choices(run) -> list[dict]:
             for f in s["findings"] if f.get("contested") and f["status"] in controller.PENDING]
 
 
+def lists() -> list[dict]:
+    """Every project's ideas and tasks, as the page shows them."""
+    text = lambda v: [report.clean(x) for x in v] if isinstance(v, list) else report.clean(v) if isinstance(v, str) else v
+    keys = ("id", "state", "title", "kind", "why", "file", "line", "size", "risk", "protected", "done", "note", "run")
+    out = []
+    for name in todo.names():
+        items = [{k: text(i[k]) for k in keys} for i in todo.read(name)["items"] if i["state"] != "skipped"]
+        ended = [i for i in items if i["state"] == "done"][-5:]
+        out.append({"project": report.clean(name), "items": [i for i in items if i["state"] != "done"] + ended[::-1]})
+    return [x for x in out if x["items"]]
+
+
 def diff(run) -> dict:
     s = run.state
     if s["head"] == s["base"]:
@@ -293,6 +305,8 @@ class Handler(BaseHTTPRequestHandler):
         try:
             if url.path == "/api/runs":
                 return self._json([row(r) for r in reversed(store.runs())])
+            if url.path == "/api/lists":
+                return self._json(lists())
             wanted = parse_qs(url.query).get("id", [""])[0]
             run = next((r for r in store.runs() if r.state["id"] == wanted), None)
             if run and url.path in ("/api/run", "/api/diff"):

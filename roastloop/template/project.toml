@@ -53,3 +53,13 @@ approve = false
 files = []                   # only these may change, for example ["docs/*", "README.md"]
 max_lines = 60
 deploy = false               # true: such a change may also be deployed without you
+
+# What `roastloop suggest` looks for. It only reads. You pick what gets done.
+[suggest]
+avoid = []                   # in your own words, for example ["changes to the trading strategy or its limits"]
+most = 5
+
+# How much of the to-do list `roastloop work` may do in one day.
+[work]
+claude_usd_per_day = 10.0
+runs_per_day = 5

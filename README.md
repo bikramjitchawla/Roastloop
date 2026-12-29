@@ -6,7 +6,7 @@ One complete, auditable loop for your own repositories: Claude builds, Codex rev
 
 ![A sample run on the board. Claude plans and builds, Codex finds a problem, the change goes back round the loop to be fixed, and the gate opens once the owner approves.](docs/board.gif)
 
-*A sample run with stand-in agents and fixed answers, in 36 seconds. The commits and tests in it are real. See it yourself with `roastloop board --demo`, or [open the video](docs/board.mp4) to pause it.*
+*A sample run with stand-in agents and fixed answers, in 38 seconds. The commits and tests in it are real. See it yourself with `roastloop board --demo`, or [open the video](docs/board.mp4) to pause it.*
 
 A small framework for using two coding agents on your own repositories without handing over control. Early version: the loop works end to end with stand-in agents, and has had little use with the real ones yet.
 
@@ -54,6 +54,10 @@ roastloop start myapp --brief example     # a file in the project's briefs/ fold
 
 | Command | What it does |
 |---|---|
+| `roastloop suggest <project>` | Let it look for work. You get options |
+| `roastloop pick <project> 2 5` / `skip <project> 3` | Put ideas on the to-do list, or turn them down |
+| `roastloop todo <project>` | The ideas and the to-do list. `--ask` and `--done` add a task of your own |
+| `roastloop work <project> ...` | Work through the to-do list, one task at a time |
 | `roastloop status [run]` | All runs, or one run's report |
 | `roastloop models <project>` | Show or change the models |
 | `roastloop eval` | Measure how well Codex reviews |
@@ -71,6 +75,43 @@ roastloop start myapp --brief example     # a file in the project's briefs/ fold
 | `roastloop audit <run>` | The event log, and whether anything was altered |
 
 - `touch ~/.roastloop/STOP` stops every run. Delete the file to allow them again.
+
+## Let it find the work
+
+```bash
+roastloop suggest myapp          # up to 5 options, nothing is changed
+roastloop pick myapp 2 5         # these get done, in this order
+roastloop skip myapp 3 --why "we want it like that"
+roastloop work myapp             # one after the other
+```
+
+1. **Claude looks** for bugs first, then missing tests, then small features that your project itself asks for.
+2. **Plain code checks** each idea: the line it quotes must really be in the file it names. Forbidden files, ideas that are too big and repeats are thrown out.
+3. **Codex checks** what is left against the code, and throws out what does not hold.
+4. **You pick.** Nothing is started that you did not put on the list. What you turn down is not suggested again.
+5. **Each task is an ordinary run,** with the same tests, review and approval.
+
+- **One task at a time per project.** The next one has to build on the last, so the list waits for your approval. Small changes that your own rules let pass do not hold it up.
+- **Several projects:** `roastloop work myapp other` goes on with one while the other waits for you.
+- **Leave it running** in its own terminal. When you have decided something in another one, it goes on by itself. With `--no-wait` it ends instead of waiting.
+- **It stops by itself** after two failures in a row, and when you use `roastloop stop` on a run.
+- **On your phone:** you get an alert when there are ideas, and the board lists them. Tell Claude which number you want through Remote Control.
+- **Without `[ship]` push,** bring each approved change into `base` yourself. The list waits for that.
+
+Settings, in the project's `project.toml`:
+
+```toml
+[suggest]
+avoid = ["changes to the trading strategy or its limits"]   # in your own words
+most = 5
+
+[work]
+claude_usd_per_day = 10.0
+runs_per_day = 5
+```
+
+- **The day's budget** counts everything Claude does for this project that day, also what you start by hand. A task gets at most what the day has left. Codex reports no dollars, so `runs_per_day` is what limits it.
+- **`avoid` is a request to both agents,** not a lock. Files that must not change belong in `forbidden`.
 
 ## Choose the models
 
@@ -246,9 +287,11 @@ No agent can approve for you, and the board cannot either. Use an SSH app on the
   - `report.md`: one page to decide from
   - `events.jsonl`: everything that happened, as a hash chain
   - `steps/`: every prompt, answer, diff and test log
+- `~/.roastloop/todo/<project>.json`: the ideas and tasks
 - `~/.roastloop/projects/<name>/`: settings, the context both agents share, and briefs
 - `roastloop/roles/`: what each role is told
 - `roastloop/controller.py`: the referee
+- `roastloop/suggest.py`, `roastloop/todo.py`: finding work, and the to-do list
 - `roastloop/board.py`, `roastloop/board_page/`: the board
 - `roastloop/phone.py`, `roastloop/alerts.py`: the way in for your phone, and the messages to it
 
@@ -261,7 +304,7 @@ No agent can approve for you, and the board cannot either. Use an SSH app on the
 1. Starting a run from a failed check or a pull request
 2. Lessons that carry over between runs, each with proof and approved by you
 3. An MCP server to start runs and read results (never to approve)
-4. Scheduled scans for bugs, tests and docs
+4. Looking for work on a schedule
 5. Approving from the phone's board, with a fingerprint
 
 ## Development

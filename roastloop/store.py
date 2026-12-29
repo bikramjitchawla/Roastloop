@@ -19,6 +19,10 @@ class RunError(Exception):
     pass
 
 
+class Busy(RunError):
+    """Another terminal works on this run right now."""
+
+
 def home() -> Path:
     return Path(os.environ.get("ROASTLOOP_HOME", "~/.roastloop")).expanduser()
 
@@ -172,7 +176,7 @@ class Run:
             try:
                 fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
             except BlockingIOError:
-                raise RunError("this run is already being worked on in another terminal") from None
+                raise Busy("this run is already being worked on in another terminal") from None
             yield
 
     def stop_requested(self) -> bool:

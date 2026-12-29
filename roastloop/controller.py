@@ -43,17 +43,28 @@ def check_brief(text: str) -> str:
     return title[:100]
 
 
+def _own_context(project: Project) -> list[str]:
+    out = []
+    for name in project.context:
+        path = Path(project.folder) / name
+        if not path.is_file():
+            raise RunError(f"context file not found: {path}")
+        out.append(f"### {name}\n\n{path.read_text(encoding='utf-8').strip()}")
+    return out
+
+
+def shared_context(project: Project, ws: Workspace, commit: str) -> list[str]:
+    """What both agents are told about the project: your files, and the ones in the repository as they are in `commit`."""
+    found = [(name, ws.show(commit, name)) for name in project.repo_context]
+    return _own_context(project) + [f"### {name} (from the repository)\n\n{text.strip()}" for name, text in found if text]
+
+
 def create_run(project: Project, brief: str) -> Run:
     title = check_brief(brief)
     if not Path(project.repo).is_dir():
         raise RunError(f"no folder at {project.repo}: set `repo` in the project file, or pass --repo")
     full, commit = gitops.resolve(project.repo, project.base)
-    shared = []
-    for name in project.context:
-        path = Path(project.folder) / name
-        if not path.is_file():
-            raise RunError(f"context file not found: {path}")
-        shared.append(f"### {name}\n\n{path.read_text(encoding='utf-8').strip()}")
+    _own_context(project)               # a missing file is said before there is a run
     run_id = f"{datetime.now():%Y%m%d-%H%M%S}-{slug(title)}-{secrets.token_hex(2)}"
     run = Run.create(home() / "runs" / project.name / run_id, {
         "id": run_id, "title": title, "created": now(), "author": gitops.owner(project.repo), "project": project.to_dict(),
@@ -65,10 +76,7 @@ def create_run(project: Project, brief: str) -> Run:
     run.event("created", title=title, base=commit, repo=project.repo)
     with run.lock():
         ws = Workspace.create(run.folder, run.state["branch"], project.repo, full, commit)
-        for name in project.repo_context:
-            text = ws.show(commit, name)
-            if text:
-                shared.append(f"### {name} (from the repository)\n\n{text.strip()}")
+        shared = shared_context(project, ws, commit)
         for name, text in (("brief.md", brief.strip()), ("context.md", "\n\n".join(shared) or "(none)")):
             (run.folder / name).write_text(text + "\n", encoding="utf-8")
             run.record_file(run.folder / name)

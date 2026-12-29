@@ -98,10 +98,20 @@ def words(run) -> tuple[str, str]:
 
 
 def tell(run, say=print) -> None:
-    """Send the alert for where this run is now. Whatever goes wrong here is said, and is not the run's problem."""
+    """Send the alert for where this run is now."""
+    _send(lambda: words(run), say)
+
+
+def note(project: str, what: str, text: str, say=print) -> None:
+    """Something about a whole project, in words of ours."""
+    _send(lambda: (f"{project}: {what}", text), say)
+
+
+def _send(message, say) -> None:
+    """Whatever goes wrong here is said, and is not the run's problem."""
     try:
         to = load()
-        title, text = words(run) if to else ("", "")
+        title, text = message() if to else ("", "")
         if title:
             send(title, text, to)
     except RunError as e:

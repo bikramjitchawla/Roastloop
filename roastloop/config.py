@@ -79,6 +79,20 @@ class Auto:
 
 
 @dataclass
+class Suggest:
+    """What `roastloop suggest` looks for."""
+    avoid: list[str] = field(default_factory=list)         # in your own words: what you do not want suggested
+    most: int = 5                   # ideas shown each time
+
+
+@dataclass
+class Work:
+    """How much of the to-do list may be done in one day."""
+    claude_usd_per_day: float = 10.0        # everything Claude does for this project counts, also what you start by hand
+    runs_per_day: int = 5
+
+
+@dataclass
 class Project:
     name: str
     repo: str
@@ -95,6 +109,8 @@ class Project:
     verify: Verify = field(default_factory=Verify)
     ship: Ship = field(default_factory=Ship)
     auto: Auto = field(default_factory=Auto)
+    suggest: Suggest = field(default_factory=Suggest)
+    work: Work = field(default_factory=Work)
     folder: str = ""                # where the project file lives
 
     def to_dict(self) -> dict:
@@ -103,7 +119,8 @@ class Project:
     @classmethod
     def from_dict(cls, d: dict) -> "Project":
         d = dict(d)
-        for key, kind in (("limits", Limits), ("claude", Claude), ("codex", Codex), ("verify", Verify), ("ship", Ship), ("auto", Auto)):
+        for key, kind in (("limits", Limits), ("claude", Claude), ("codex", Codex), ("verify", Verify), ("ship", Ship), ("auto", Auto),
+                          ("suggest", Suggest), ("work", Work)):
             d[key] = _build(kind, d.get(key, {}), key)
         return _build(cls, d, "project")
 
@@ -130,6 +147,12 @@ class Project:
             raise ConfigError("auto.approve needs auto.files: say which files may change without you")
         if a.approve and any(not x.strip("*?/.") for x in a.files):
             raise ConfigError("auto.files must name files or folders: a pattern for everything would leave nothing for you to decide")
+        if not isinstance(self.suggest.avoid, list) or not all(isinstance(x, str) and x.strip() for x in self.suggest.avoid):
+            raise ConfigError('suggest.avoid is a list in your own words, like ["changes to the trading strategy"]')
+        for where, value, kinds in (("suggest.most", self.suggest.most, int), ("work.runs_per_day", self.work.runs_per_day, int),
+                                    ("work.claude_usd_per_day", self.work.claude_usd_per_day, (int, float))):
+            if isinstance(value, bool) or not isinstance(value, kinds) or not 0 < value < float("inf"):
+                raise ConfigError(f"{where} must be a number above 0")
         s = self.ship
         if type(s.push) is not bool or not isinstance(s.deploy, list) or not all(isinstance(x, str) and x for x in s.deploy):
             raise ConfigError('ship: `push` is true or false, and `deploy` is a list like ["./deploy.sh", "server"]')

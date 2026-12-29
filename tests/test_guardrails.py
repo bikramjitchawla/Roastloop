@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from roastloop import alerts, board, cli, config, controller, demo, gitops, leaks, phone, private, process, store, verify
+from roastloop import alerts, board, cli, config, controller, demo, gitops, leaks, phone, private, process, store, todo, verify
 from roastloop.store import RunError
 
 
@@ -434,3 +434,27 @@ def test_no_agent_may_read_the_phone_key_or_the_alert_token(lab, steps):
             assert any(f"Read(/{path})" in a for a in call["argv"])
         for call in lab.calls("codex"):
             assert any(f'"{path}" = "deny"' in a for a in call["argv"])
+
+
+# ---- finding work ----------------------------------------------------------------------------------------------
+def test_looking_for_work_has_the_same_sandbox_and_no_way_to_write(lab):
+    looks = {"answer": {"ideas": [{"title": "x", "kind": "bug", "why": "y", "file": "stats.py", "line": 1, "quote": "def average(numbers):", "files": ["stats.py"],
+                                   "size": 1, "risk": "low", "done": ["z"]}]}}
+    checks = {"answer": {"checks": [{"id": 1, "verdict": "keep", "reason": "", "worth": "low", "risk": "low"}]}}
+    path = demo.project(lab.folder / "p", {"claude": [looks], "codex": [checks]}, {"stats.py": demo.CODE, "test_stats.py": demo.TEST})
+    assert cli.main(["suggest", str(path)]) == 0
+    (claude,), (codex,) = lab.calls("claude"), lab.calls("codex")
+    assert claude["argv"][claude["argv"].index("--tools") + 1] == "Read,Grep,Glob" and any("Read(//" in a and ".ssh" in a for a in claude["argv"])
+    assert any('extends = ":read-only"' in a and '.ssh" = "deny"' in a for a in codex["argv"])
+    assert all(str(lab.folder / "p" / "repo") not in c["cwd"] for c in (claude, codex))
+
+
+def test_no_looking_for_work_when_the_sandbox_does_not_hold(lab, capsys):
+    path = demo.project(lab.folder / "p", {"claude": [], "codex": [], "sandbox": "ran\nproject\nopen 0"}, {"stats.py": demo.CODE, "test_stats.py": demo.TEST})
+    assert cli.main(["suggest", str(path)]) == 2 and "does not block private folders" in capsys.readouterr().err and lab.calls() == []
+
+
+def test_nothing_is_started_that_was_not_picked(lab):
+    path = demo.project(lab.folder / "p", {"claude": [], "codex": []}, {"stats.py": demo.CODE, "test_stats.py": demo.TEST})
+    todo.put("demo", {"title": "An idea", "done": ["x"], "by": "suggest"}, "idea")
+    assert cli.main(["work", str(path)]) == 0 and store.runs() == [] and lab.calls() == []
