@@ -1,5 +1,6 @@
 """report.md: the whole run on one page, written for the person who has to decide."""
 import json
+import shlex
 from pathlib import Path
 
 from . import gitops
@@ -39,8 +40,16 @@ def next_steps(run) -> list[str]:
             out += [f"Deployed: {done['deployed'][:8]}"] if done.get("deployed") else []
             out += [f"Not finished: {done['problem']}"] if done.get("problem") else []
             return out if done.get("pushed") and (done.get("deployed") or not want) else [*out, f"Push and deploy it: `roastloop ship {i}`" if want else f"Push it: `roastloop ship {i}`"]
-        return [f"Bring it into your checkout: `git -C \"{repo}\" fetch \"{run.folder / 'repo.git'}\" {branch}:{branch}`",
-                f"Open a pull request from it: `git -C \"{repo}\" push -u origin {branch}`",
+        remote = s["project"].get("ship", {}).get("remote", "origin")
+        push = lambda name, more="": f"`git -C {shlex.quote(repo)} push {more}{shlex.quote(remote)} {shlex.quote(name)}`"
+        if landed := s.get("landed"):
+            return [f"It is in your local {landed['branch']}. Nothing was pushed",
+                    f"Push it. If {landed['branch']} has an open pull request, this updates it: {push(landed['branch'])}"]
+        base = s["project"]["base"]
+        return [f"Bring it into your local {base}: `roastloop land {i}`",
+                f"Then push {base}. If it has an open pull request, that updates it: {push(base)}",
+                f"Only for a new pull request, take the run's own branch instead: `git -C {shlex.quote(repo)} fetch {shlex.quote(str(run.folder / 'repo.git'))} {branch}:{branch}`",
+                f"and push that one: {push(branch, '-u ')}",
                 f"Before you deploy, confirm the commit: `roastloop check {i} --commit <commit>`",
                 "Nothing was merged or deployed."]
     if s["status"] == "needs_you":

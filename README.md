@@ -66,10 +66,12 @@ roastloop start myapp --brief example     # a file in the project's briefs/ fold
 | `roastloop alerts` | A message on your phone when a run is done or needs you |
 | `roastloop diff <run>` | The change |
 | `roastloop approve <run>` / `reject <run>` | Your decision |
+| `roastloop land <run>` | Bring an approved commit into your local branch. Nothing is pushed |
 | `roastloop ship <run>` | Push and deploy an approved run, or continue that |
 | `roastloop rule <run> C1 fix` (or `drop`) | Settle a finding the agents disagree on |
 | `roastloop answer <run> "..."` | Answer a question or give guidance |
 | `roastloop extend <run> --calls 6` | Raise a limit for this run only |
+| `... --resume` | After `rule`, `answer` or `extend`: continue the run at once |
 | `roastloop stop <run>` / `resume <run>` | Stop safely; continue after a stop, crash or decision |
 | `roastloop stop --all` | Stop every run, and let none start |
 | `roastloop check <run> --commit <id>` | Is this the approved commit? Exit code 0 or 1, for scripts |
@@ -150,6 +152,21 @@ roastloop start myapp --brief example --design fable        # for this run only
 ```
 
 - The list for Codex comes from your own Codex. GPT-6.3 Astra needs a recent one: update Codex if `roastloop doctor` says that it is not offered.
+
+## Work on an existing pull request
+
+```bash
+git -C ~/code/myapp fetch && git -C ~/code/myapp switch my-feature   # the pull request's branch, up to date
+roastloop start myapp --base my-feature --ask "..." --done "..."
+roastloop approve <run>
+roastloop land <run>                                                 # brings the approved commit into my-feature
+git -C ~/code/myapp push origin my-feature                           # updates the pull request
+```
+
+- **`--base` is for that run only.** If it is not the project's own branch, nothing is pushed, deployed or approved by itself, whatever `[ship]` and `[auto]` say.
+- **`land` takes only the exact approved commit,** and only as a plain step forward. It refuses if the branch has moved, if your checkout has uncommitted changes, or if the run's records were altered. It never pushes, and prints the command for that.
+- **Pushing the branch updates its pull request.** Pushing the run's own `roastloop/...` branch is for a new one.
+- **Only use branches that you trust.** An `AGENTS.md` on that branch is given to both agents as the project's rules.
 
 ## Push and deploy after your approval
 
@@ -277,7 +294,7 @@ No agent can approve for you, and the board cannot either. Use an SSH app on the
 
 ## What the script enforces
 
-- **Your checkout is only read.** Agents work in a private copy without any `.git`.
+- **Your checkout is only read while a run works.** Agents work in a private copy without any `.git`. After an approval, only `roastloop land` and `[ship]` move your branch, always to that exact commit.
 - **Claude has no shell.** It can read, search and, in the build step, edit files in that copy.
 - **Codex is in its read-only sandbox,** without web search.
 - **Neither agent can read your private folders:** your own checkout, `~/.ssh`, `~/.aws`, `~/.claude` and the like (the full list is `ALWAYS` in `roastloop/private.py`), roastloop's own phone key and alert token, plus what you list under `private`. For Codex the operating system refuses it, whatever program tries.

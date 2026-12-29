@@ -208,3 +208,29 @@ def test_a_run_that_nobody_works_on_is_shown_as_paused(lab, steps, capsys):
     assert lab.go() == "ready" and board.row(lab.run)["status"] == "ready"
 
 
+
+
+def test_resume_goes_on_at_once(lab, steps, person, capsys):
+    lab.start(steps, "limits = {agent_calls = 2}")
+    person()
+    assert cli.main(["extend", lab.s["id"], "--calls", "9", "--resume"]) == 0
+    assert store.find(lab.s["id"]).state["status"] == "ready" and "It goes on now" in capsys.readouterr().out
+
+
+def test_resume_waits_while_something_is_left_to_decide(lab, steps, person, capsys):
+    disagree(lab, steps, after=steps["claude"][2:])
+    before = len(lab.calls())
+    person()
+    assert cli.main(["extend", lab.s["id"], "--calls", "9", "--resume"]) == 0
+    assert "Still to settle" in capsys.readouterr().out and len(lab.calls()) == before
+    assert cli.main(["rule", lab.s["id"], "C1", "fix", "--resume"]) == 0
+    assert store.find(lab.s["id"]).state["status"] == "ready"
+
+
+def test_after_approval_land_comes_first(lab, steps):
+    from roastloop import report
+    lab.start(steps)
+    controller.approve(lab.run, lab.s["head"])
+    first, push, new, *_ = report.next_steps(lab.run)
+    assert f"roastloop land {lab.s['id']}" in first and "that updates it" in push and "push origin main" in push and "new pull request" in new
+    assert all(x.count("`") in (0, 2) for x in report.next_steps(lab.run))          # the board shows one command per line

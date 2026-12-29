@@ -114,6 +114,8 @@ def frames(run) -> list[dict]:
             add(e, f"{'Your rules' if d.get('by') == 'rules' else 'You'} approved {d['commit'][:8]}", station="you", who="", mood="done", open=0)
         elif kind == "needs_your_approval":
             add(e, "Your rules sent it to you", "; ".join(d["reasons"]), station="you", who="", mood="you")
+        elif kind == "landed":
+            add(e, f"Brought into your local {d['branch']}", d["commit"][:8], station="you", who="", mood="done")
         elif kind == "pushed":
             add(e, f"Pushed to {d['branch']}", d["commit"][:8], station="you", who="", mood="done")
         elif kind == "deploy_waits":
@@ -152,6 +154,8 @@ def _shipped(s: dict) -> str:
     if done.get("pushed"):
         return "Approved and pushed. The deploy is still to come" if wanted.get("deploy") else "Approved and pushed"
     who = "Your rules" if (s.get("approval") or {}).get("by") == "rules" else "You"
+    if s.get("landed"):
+        return f"Approved, and in your local {s['landed']['branch']}. Nothing was pushed"
     return f"{who} approved it. Next it is pushed" if wanted.get("push") else f"{who} approved {s['head'][:8]}. Nothing was merged or deployed"
 
 
