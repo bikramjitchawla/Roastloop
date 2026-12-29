@@ -8,6 +8,7 @@ import fcntl
 import hashlib
 import json
 import os
+import time
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
@@ -173,14 +174,44 @@ class Run:
     @contextmanager
     def lock(self):
         with open(self.folder / "lock", "w") as f:
-            try:
-                fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            except BlockingIOError:
-                raise Busy("this run is already being worked on in another terminal") from None
+            for left in range(20, -1, -1):      # `worked_on` may be looking at this very moment
+                try:
+                    fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    break
+                except BlockingIOError:
+                    if not left:
+                        raise Busy("this run is already being worked on in another terminal") from None
+                    time.sleep(0.05)
             yield
+
+    def worked_on(self) -> bool:
+        """Does somebody hold the lock? A look that never waits. It holds a shared lock for an instant, which `lock` waits out."""
+        try:
+            with open(self.folder / "lock") as f:
+                fcntl.flock(f, fcntl.LOCK_SH | fcntl.LOCK_NB)
+                return False
+        except BlockingIOError:
+            return True
+        except OSError:
+            return False
+
+    def paused(self) -> bool:
+        """The state says "running", but nobody is at work: after a decision of yours, or after a crash."""
+        if self.state["status"] != "running" or self.worked_on():
+            return False
+        self.reload()                           # it may have ended between the two looks
+        return self.state["status"] == "running"
 
     def stop_requested(self) -> bool:
         return (self.folder / "STOP").exists() or (home() / "STOP").exists()
+
+
+def missed_stops() -> list[str]:
+    """Files that look like a STOP file and stop nothing, because the name is not exactly right."""
+    if (home() / "STOP").exists() or not home().is_dir():       # on most Macs `stop` is the same file as `STOP`, and works
+        return []
+    return sorted(p.name for p in home().iterdir() if "".join(c for c in p.name.lower() if c.isalpha()) in
+                  ("stop", "stops", "stopall", "stopped", "stopfile", "stopmd", "stoprtf", "stoptext", "stoptxt"))
 
 
 def runs() -> list[Run]:

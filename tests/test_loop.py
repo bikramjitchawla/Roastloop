@@ -186,3 +186,25 @@ def test_runs_started_in_the_same_second_stay_in_order(lab, steps):
     project = controller.Project.from_dict(lab.s["project"])
     ids = [controller.create_run(project, f"# Task {n}\n\n## Done when\n\n- x\n").state["id"] for n in "cab"]
     assert [r.state["id"] for r in store.runs()][1:] == ids
+
+
+def test_a_run_that_nobody_works_on_is_shown_as_paused(lab, steps, capsys):
+    from roastloop import board, report
+    assert lab.start(steps, "limits = {agent_calls = 2}") == "needs_you"
+    controller.extend(lab.run, rounds=0, calls=9, usd=0, lines=0)
+    resume = f"roastloop resume {lab.s['id']}"
+    cli.main(["status"])
+    assert f"paused, continue with: {resume}" in capsys.readouterr().out
+    cli.main(["status", lab.s["id"]])
+    said = capsys.readouterr().out
+    assert "paused, nobody is working on it" in said and resume in said
+    page = board.detail(lab.run)
+    assert page["status"] == "paused" and "Paused" in page["live"]["text"] and resume in page["live"]["detail"] and any(resume in x for x in page["next"])
+    with lab.run.lock():                # now somebody is
+        page = board.detail(lab.run)
+        assert page["status"] == "running" and page["next"] == [] and "Claude is" in page["live"]["text"]
+        cli.main(["status"])
+        assert "paused" not in capsys.readouterr().out and report.next_steps(lab.run) == []
+    assert lab.go() == "ready" and board.row(lab.run)["status"] == "ready"
+
+

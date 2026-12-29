@@ -71,10 +71,12 @@ roastloop start myapp --brief example     # a file in the project's briefs/ fold
 | `roastloop answer <run> "..."` | Answer a question or give guidance |
 | `roastloop extend <run> --calls 6` | Raise a limit for this run only |
 | `roastloop stop <run>` / `resume <run>` | Stop safely; continue after a stop, crash or decision |
+| `roastloop stop --all` | Stop every run, and let none start |
 | `roastloop check <run> --commit <id>` | Is this the approved commit? Exit code 0 or 1, for scripts |
 | `roastloop audit <run>` | The event log, and whether anything was altered |
 
-- `touch ~/.roastloop/STOP` stops every run. Delete the file to allow them again.
+- `roastloop stop --all` creates the file `~/.roastloop/STOP`. Delete it to allow runs again. A file with nearly that name, such as `STOP.txt`, stops nothing: `doctor`, `start` and `resume` warn about it.
+- "Paused" in `status` and on the board means that a run is not finished and nobody is working on it, for example after you raised a limit. `roastloop resume <run>` continues it.
 
 ## Let it find the work
 

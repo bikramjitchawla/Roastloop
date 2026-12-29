@@ -1,4 +1,5 @@
 """What must not be possible."""
+import fcntl
 import http.client
 import json
 import sys
@@ -458,6 +459,93 @@ def test_nothing_is_started_that_was_not_picked(lab):
     path = demo.project(lab.folder / "p", {"claude": [], "codex": []}, {"stats.py": demo.CODE, "test_stats.py": demo.TEST})
     todo.put("demo", {"title": "An idea", "done": ["x"], "by": "suggest"}, "idea")
     assert cli.main(["work", str(path)]) == 0 and store.runs() == [] and lab.calls() == []
+
+
+# ---- a status you can trust ------------------------------------------------------------------------------------
+def test_stop_all_stops_a_run_that_is_at_work_and_lets_none_start(lab, steps, capsys):
+    steps["claude"][0]["sleep"] = 30
+    path = demo.project(lab.folder / "p", steps, {"stats.py": demo.CODE, "test_stats.py": demo.TEST})
+    run = controller.create_run(config.load(path), demo.BRIEF)
+    worker = threading.Thread(target=controller.Controller(run, lambda t: None).advance)
+    worker.start()
+    _until(lambda: lab.calls())
+    assert cli.main(["stop", "--all"]) == 0
+    assert f"rm {store.home() / 'STOP'}" in capsys.readouterr().out
+    worker.join(10)
+    assert not worker.is_alive() and store.find(run.state["id"]).state["status"] == "stopped"
+    assert cli.main(["resume", run.state["id"]]) == 2 and "STOP file is in place" in capsys.readouterr().err
+
+
+def test_stop_needs_one_run_or_all_of_them(lab, steps):
+    lab.start(steps)
+    assert cli.main(["stop"]) == cli.main(["stop", lab.s["id"], "--all"]) == 2 and not (store.home() / "STOP").exists()
+
+
+@pytest.mark.parametrize("name", ["STOP.", "stop", "STOP.txt", "Stop .rtf", "STOP-ALL"])
+def test_a_file_that_is_nearly_called_stop_is_pointed_out(lab, steps, capsys, name):
+    lab.start(steps, "")
+    (store.home() / name).touch()
+    if (store.home() / "STOP").exists():
+        pytest.skip("on this disk it is the same file as STOP, so it works")
+    for command in (["doctor", str(lab.file)], ["start", str(lab.file), "--ask", "x", "--done", "y"], ["resume", lab.s["id"]]):
+        cli.main(command)
+        assert f"{name} in {store.home()} stops nothing" in capsys.readouterr().out, command
+    (store.home() / "STOP").touch()
+    assert store.missed_stops() == []
+
+
+def test_other_files_are_no_reason_to_warn(lab):
+    store.home().mkdir(parents=True)
+    for name in ("alerts.json", "stopwatch.txt", "nonstop", "runs"):
+        (store.home() / name).touch()
+    assert store.missed_stops() == []
+
+
+def _until(true):
+    for _ in range(200):
+        if true():
+            return
+        time.sleep(0.05)
+    pytest.fail("it did not happen")
+
+
+def test_looking_at_a_run_never_disturbs_it(lab, steps):
+    """The board and `status` look all the time. The run must start, work and end as if nobody did."""
+    for answer in (*steps["claude"], *steps["codex"]):
+        answer["sleep"] = 0.1
+    path = demo.project(lab.folder / "p", steps, {"stats.py": demo.CODE, "test_stats.py": demo.TEST})
+    run = controller.create_run(config.load(path), demo.BRIEF)
+    looks, ended = [], threading.Event()
+
+    def look():
+        while not ended.is_set():
+            looks.append(store.Run.open(run.folder).worked_on())
+    watchers = [threading.Thread(target=look) for _ in range(3)]
+    [w.start() for w in watchers]
+    try:
+        assert controller.Controller(run, lambda t: None).advance() == "ready"
+    finally:
+        ended.set()
+        [w.join() for w in watchers]
+    assert any(looks) and run.audit() == [] and run.worked_on() is False
+
+
+def test_a_look_at_the_wrong_moment_does_not_keep_a_run_from_starting(lab, steps):
+    lab.start(steps)
+    with open(lab.run.folder / "lock") as f:
+        fcntl.flock(f, fcntl.LOCK_SH)               # what `worked_on` does, only much longer
+        threading.Timer(0.3, lambda: fcntl.flock(f, fcntl.LOCK_UN)).start()
+        with lab.run.lock():
+            pass
+
+
+def test_two_still_cannot_work_on_one_run(lab, steps):
+    lab.start(steps)
+    with lab.run.lock():
+        assert lab.run.worked_on()
+        with pytest.raises(store.Busy):
+            with store.Run.open(lab.run.folder).lock():
+                pytest.fail("two at once")
 
 
 # ---- tests first -----------------------------------------------------------------------------------------------

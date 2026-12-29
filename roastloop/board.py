@@ -162,7 +162,9 @@ def _live(run, silent: float) -> dict:
     commit = s["head"][:8] if s["head"] != s["base"] else ""
     n, who, mood = len(pending), "", "work"
     station = {"settled": "you", "tests": "build"}.get(s["stage"], s["stage"])
-    if s["status"] == "running":
+    if run.paused():
+        text, mood = "Paused. Nobody is working on this run", "you"
+    elif s["status"] == "running":
         plan = [f for f in pending if f["about"] == "design"]
         code = [f for f in pending if f["about"] == "code"]
         who, text = {
@@ -186,7 +188,7 @@ def _live(run, silent: float) -> dict:
         if s["status"] in ("ready", "approved"):
             station = "you"
     return {"station": station, "who": who, "open": n, "commit": commit, "mood": mood, "text": report.clean(text),
-            "detail": report.clean(s["reason"] if s["status"] in ("needs_you", "failed", "rejected") else (s.get("ship") or {}).get("problem", "")),
+            "detail": f"Continue with roastloop resume {s['id']}" if run.paused() else report.clean(s["reason"] if s["status"] in ("needs_you", "failed", "rejected") else (s.get("ship") or {}).get("problem", "")),
             "passed": {"baseline": bool(s["verified"]), "design_review": s["stage"] not in ("baseline", "design", "design_review"),
                        "verify": bool(commit) and s["verified"] == s["head"],
                        "review": bool(commit) and s["reviewed"] == s["head"] and not n}}
@@ -194,7 +196,7 @@ def _live(run, silent: float) -> dict:
 
 def row(run) -> dict:
     s = run.state
-    return {"id": s["id"], "title": report.clean(s["title"]), "project": s["project"]["name"], "status": s["status"],
+    return {"id": s["id"], "title": report.clean(s["title"]), "project": s["project"]["name"], "status": "paused" if run.paused() else s["status"],
             "station": "you" if s["status"] in ("ready", "approved") or s["stage"] == "settled" else "build" if s["stage"] == "tests" else s["stage"], "created": s["created"]}
 
 
@@ -203,7 +205,7 @@ def detail(run) -> dict:
     past = frames(run)
     marks = [p.stat().st_mtime for p in (run.folder / "state.json", run.folder / "events.jsonl", *run.folder.glob("steps/*")) if p.exists()]
     since = max(marks, default=time.time())
-    steps = report.next_steps(run) if s["status"] != "running" else []
+    steps = report.next_steps(run)
     text = lambda v: [report.clean(x) for x in v] if isinstance(v, list) else report.clean(v)
     return {**row(run), "live": _live(run, time.time() - since), "since": since, "frames": past, "next": steps, "gate": gate(run), "choices": choices(run),
             "models": [report.clean(x) for x in models.describe(Project.from_dict(s["project"]))],

@@ -182,4 +182,5 @@ def test_the_board_tells_the_story(lab, steps):
                           "The tests pass", "1 of 1 changed places are held by a test"]
     assert "Claude fixed it, in 2 files" in story
     lab.s.update(status="running", stage="tests")
-    assert board.row(lab.run)["station"] == "build" and "writing the tests first" in board._live(lab.run, 0)["text"]
+    with lab.run.lock():
+        assert board.row(lab.run)["station"] == "build" and "writing the tests first" in board._live(lab.run, 0)["text"]
