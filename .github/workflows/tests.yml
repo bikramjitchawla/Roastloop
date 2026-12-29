@@ -1,14 +1,10 @@
+# Tests run on your own computer before a push: python -m pytest -q
+# Nothing here starts by itself. To run them on GitHub as well: Actions > tests > Run workflow.
 name: tests
 on:
-  push:
-    branches: [main]
-  pull_request:
+  workflow_dispatch:
 permissions:
   contents: read
-# A newer push to the same pull request replaces the run before it, so that Mac machines are not kept busy for nothing.
-concurrency:
-  group: tests-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   tests:
     strategy:
@@ -17,7 +13,7 @@ jobs:
         include:
           - { os: ubuntu-latest, python: "3.11" }
           - { os: ubuntu-latest, python: "3.13" }
-          - { os: macos-15-intel, python: "3.13" }     # GitHub is short of ARM Macs (macos-latest) and cancels jobs that get none in 15 minutes
+          - { os: macos-15-intel, python: "3.13" }     # GitHub is short of ARM Macs and cancels jobs that get none in 15 minutes
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     steps:
