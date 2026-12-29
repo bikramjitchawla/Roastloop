@@ -5,6 +5,10 @@ on:
   pull_request:
 permissions:
   contents: read
+# A newer push to the same pull request replaces the run before it, so that Mac machines are not kept busy for nothing.
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   tests:
     strategy:
@@ -15,7 +19,7 @@ jobs:
           - { os: ubuntu-latest, python: "3.13" }
           - { os: macos-latest, python: "3.13" }
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 15
+    timeout-minutes: 60        # GitHub can take long to find a free Mac, and the tests take about 10 minutes there
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
