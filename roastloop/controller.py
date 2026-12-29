@@ -58,7 +58,7 @@ def create_run(project: Project, brief: str) -> Run:
     run = Run.create(home() / "runs" / project.name / run_id, {
         "id": run_id, "title": title, "created": now(), "author": gitops.owner(project.repo), "project": project.to_dict(),
         "status": "running", "stage": "baseline", "reason": "", "reason_code": "",
-        "base": commit, "head": commit, "branch": f"ccloop/{run_id}",
+        "base": commit, "head": commit, "branch": f"roastloop/{run_id}",
         "verified": None, "reviewed": None, "steps": 0, "calls": 0, "usd": 0.0, "tokens": 0,
         "design_rounds": 0, "fix_rounds": 0, "design": None, "summary": "", "findings": [], "notes": [],
         "test_log": "", "approval": None})
@@ -98,7 +98,7 @@ class Controller:
             if self.run.repair_log():
                 self.run.event("recovered", note="the last log line was cut short by a crash and was dropped")
             if self.run.stop_requested():
-                raise RunError("a STOP file is in place: remove it first (`ccloop resume` removes this run's own)")
+                raise RunError("a STOP file is in place: remove it first (`roastloop resume` removes this run's own)")
             self._recover_commit()
             self.s.update(status="running", reason="", reason_code="")
             self.run.save()
@@ -272,7 +272,7 @@ class Controller:
             self.run.event("secret_refused", problems=found)
             raise Pause("needs_you", "the change seems to add a secret, so it was thrown away: " + "; ".join(found[:10]), "secret")
         title = ("Fix: " if fixing else "") + self.s["title"]
-        commit = self.ws.commit(f"{title}\n\n{summary}\n\nccloop run {self.s['id']}",
+        commit = self.ws.commit(f"{title}\n\n{summary}\n\nroastloop run {self.s['id']}",
                                 self.s.get("author") or gitops.owner(self.project.repo))
         step = self.run.folder / "steps" / f"{self.s['steps']:02d}-{'fix' if fixing else 'build'}" / "change.diff"
         step.write_text(self.ws.diff(self.s["head"], commit), encoding="utf-8")
@@ -420,9 +420,9 @@ def answer(run: Run, text: str) -> None:
         run.reload()
         _needs_you(run)
         if run.state["reason_code"] == "disagree":
-            raise RunError("settle the disagreement with `ccloop rule` first")
+            raise RunError("settle the disagreement with `roastloop rule` first")
         if run.state["reason_code"] in ("calls", "budget"):
-            raise RunError("this run needs a higher limit: use `ccloop extend`")
+            raise RunError("this run needs a higher limit: use `roastloop extend`")
         run.state["notes"].append(text)
         run.event("owner_note", text=text)
         if run.state["reason_code"] == "questions":

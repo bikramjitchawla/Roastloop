@@ -4,8 +4,8 @@ import subprocess
 
 import pytest
 
-from ccloop import cli, controller, demo, store
-from ccloop.config import load
+from roastloop import cli, controller, demo, store
+from roastloop.config import load
 
 
 class Lab:
@@ -42,7 +42,7 @@ class Lab:
 
 @pytest.fixture
 def lab(tmp_path, monkeypatch):
-    monkeypatch.setenv("CCLOOP_HOME", str(tmp_path / "home"))
+    monkeypatch.setenv("ROASTLOOP_HOME", str(tmp_path / "home"))
     for mark in cli.AGENT_MARKS:
         monkeypatch.delenv(mark, raising=False)
     return Lab(tmp_path)

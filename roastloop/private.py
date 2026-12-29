@@ -16,7 +16,7 @@ from .store import home
 ALWAYS = ("~/.ssh", "~/.gnupg", "~/.aws", "~/.azure", "~/.kube", "~/.docker", "~/.config/gcloud", "~/.config/gh",
           "~/.netrc", "~/.npmrc", "~/.pypirc", "~/.git-credentials", "~/.env", "~/.codex/auth.json",
           "~/.claude", "~/.claude.json", "~/Library/Keychains")
-PROFILE = "ccloop"
+PROFILE = "roastloop"
 
 
 def paths(project: Project) -> list[str]:
@@ -28,7 +28,7 @@ def paths(project: Project) -> list[str]:
         if not path.is_absolute():
             raise ConfigError(f"private: {name!r} must start with / or ~")
         if home().expanduser().resolve().is_relative_to(path.resolve()):
-            raise ConfigError(f"private: {name} holds ccloop's own folder {home()}, where the agents work")
+            raise ConfigError(f"private: {name} holds roastloop's own folder {home()}, where the agents work")
         for p in (str(path), str(path.resolve())):
             if p not in out:
                 out.append(p)

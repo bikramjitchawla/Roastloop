@@ -53,7 +53,7 @@ def owner(repo: str) -> dict:
         p = subprocess.run(["git", "-c", f"safe.directory={repo}", "-C", repo, "config", "--get", f"user.{key}"],
                            capture_output=True, text=True, env=env)
         said[key] = p.stdout.strip() if p.returncode == 0 else ""
-    return said if all(said.values()) else {"name": "ccloop", "email": "ccloop@localhost"}
+    return said if all(said.values()) else {"name": "roastloop", "email": "roastloop@localhost"}
 
 
 def matches(path: str, patterns) -> bool:
@@ -84,8 +84,8 @@ class Workspace:
         _git(["init", "-q", "--bare", str(ws.git_dir)])
         ws.git("config", "core.bare", "false")
         ws.git("-c", f"safe.directory={repo}", "fetch", "-q", "--no-tags", "--update-shallow", repo,
-               f"+{base_ref}:refs/ccloop/base")
-        if ws.git("rev-parse", "refs/ccloop/base").strip() != commit:
+               f"+{base_ref}:refs/roastloop/base")
+        if ws.git("rev-parse", "refs/roastloop/base").strip() != commit:
             raise GitError("the base branch moved while the run was starting; start again")
         ws.git("update-ref", f"refs/heads/{branch}", commit)
         ws.git("symbolic-ref", "HEAD", f"refs/heads/{branch}")

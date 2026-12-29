@@ -84,6 +84,6 @@ def project(folder: Path, steps: dict, files: dict, settings: str = "") -> Path:
 
 
 def prepare(steps=None):
-    folder = Path(tempfile.mkdtemp(prefix="ccloop-demo-"))
+    folder = Path(tempfile.mkdtemp(prefix="roastloop-demo-"))
     print("- Demo: stand-in agents with fixed answers. The git commits, test runs and checks are real.")
     return controller.create_run(load(project(folder, steps or scenario(), {"stats.py": CODE, "test_stats.py": TEST})), BRIEF)

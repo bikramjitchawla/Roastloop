@@ -5,7 +5,7 @@ import threading
 
 import pytest
 
-from ccloop import board, controller
+from roastloop import board, controller
 
 
 @pytest.fixture
@@ -67,7 +67,7 @@ def test_the_story_of_a_run(lab, steps, web):
     assert [(f["station"], f["who"], f["open"]) for f in run["frames"]] == [
         ("baseline", "", 0), ("baseline", "", 0), ("design", "claude", 0), ("design_review", "codex", 0), ("build", "claude", 0), ("verify", "", 0),
         ("review", "codex", 1), ("build", "claude", 1), ("verify", "", 1), ("review", "codex", 0), ("you", "", 0)]
-    assert run["live"]["station"] == "you" and all(run["live"]["passed"].values()) and any("ccloop approve" in x for x in run["next"])
+    assert run["live"]["station"] == "you" and all(run["live"]["passed"].values()) and any("roastloop approve" in x for x in run["next"])
     controller.approve(lab.run, lab.s["head"])
     run = json.loads(web(f"/api/run?id={lab.s['id']}")[1])
     assert run["live"]["mood"] == run["frames"][-1]["mood"] == "done"
@@ -94,7 +94,7 @@ def test_the_sheet_at_your_gate_shows_what_approve_checks(lab, steps, web):
     g = ask()
     assert g["outcome"] == "ready" and g["problems"] == [] and all(c["ok"] for c in g["checks"]) and len(g["checks"]) == 3
     assert [(f["path"], f["protected"], f["test"]) for f in g["files"]] == [("stats.py", True, False), ("test_stats.py", False, True)]
-    assert len(g["notes"]) == 2 and g["approve"] == f"ccloop approve {lab.s['id']}"
+    assert len(g["notes"]) == 2 and g["approve"] == f"roastloop approve {lab.s['id']}"
     board._gates.clear()
     (lab.run.folder / "brief.md").write_text("something else")
     assert any("brief.md was changed" in p for p in ask()["problems"])

@@ -8,8 +8,8 @@ from pathlib import Path
 
 import pytest
 
-from ccloop import alerts, board, cli, config, controller, demo, gitops, leaks, phone, private, process, store, verify
-from ccloop.store import RunError
+from roastloop import alerts, board, cli, config, controller, demo, gitops, leaks, phone, private, process, store, verify
+from roastloop.store import RunError
 
 
 # ---- your checkout and your secrets ----------------------------------------------------------------------------
@@ -58,7 +58,7 @@ def test_how_the_agents_are_started(lab, steps):
         assert not any("bypass" in a.lower() or "dangerous" in a.lower() or "Bash" in a for a in argv)
     for c in lab.calls("codex"):
         assert "--sandbox" not in c["argv"] and "--ignore-user-config" in c["argv"]     # that flag would undo the profile
-        assert 'default_permissions="ccloop"' in c["argv"] and any('extends = ":read-only"' in a for a in c["argv"])
+        assert 'default_permissions="roastloop"' in c["argv"] and any('extends = ":read-only"' in a for a in c["argv"])
         assert {'approval_policy="never"', 'web_search="disabled"'} <= set(c["argv"])
         assert "project_doc_max_bytes=0" in c["argv"]
         assert Path(c["cwd"]) == (lab.run.folder / "workspace").resolve() and not (Path(c["cwd"]) / ".git").exists()

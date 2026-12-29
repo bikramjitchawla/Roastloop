@@ -1,10 +1,12 @@
-# claude-codex-loop
+# Roastloop
 
-One complete, auditable loop: **Claude builds, Codex reviews, a plain script referees, and you approve one exact commit.**
+**Claude writes it. Codex roasts it. You ship it.**
+
+One complete, auditable loop for your own repositories: Claude builds, Codex reviews, a plain script referees, and you approve one exact commit.
 
 ![A sample run on the board. Claude plans and builds, Codex finds a problem, the change goes back round the loop to be fixed, and the gate opens once the owner approves.](docs/board.gif)
 
-*A sample run with stand-in agents and fixed answers, in 36 seconds. The commits and tests in it are real. See it yourself with `ccloop board --demo`, or [open the video](docs/board.mp4) to pause it.*
+*A sample run with stand-in agents and fixed answers, in 36 seconds. The commits and tests in it are real. See it yourself with `roastloop board --demo`, or [open the video](docs/board.mp4) to pause it.*
 
 A small framework for using two coding agents on your own repositories without handing over control. Early version: the loop works end to end with stand-in agents, and has had little use with the real ones yet.
 
@@ -16,57 +18,59 @@ tests pass today? -> design (Claude) -> design review (Codex) -> build (Claude) 
 ## Try it (free, no accounts)
 
 ```bash
-git clone https://github.com/bikramjitchawla/claude-codex-loop. claude-codex-loop && cd claude-codex-loop
+git clone https://github.com/bikramjitchawla/roastloop && cd roastloop
 python3 -m venv .venv && source .venv/bin/activate      # Python 3.11 or newer
 pip install -e .
-ccloop demo
+roastloop demo
 ```
 
 The demo uses stand-in agents with fixed answers on a throwaway project. The commits, test runs and checks are real.
+
+**Used it before as claude-codex-loop?** Run `git pull && pip uninstall -y claude-codex-loop && pip install -e .` in your copy. The command is now `roastloop`. Your settings and runs move from `~/.ccloop` to `~/.roastloop` the first time you use it.
 
 ## Use it on your project
 
 1. Sign in once: run `claude`, then `codex login`.
 2. Install a container engine for the tests. On a Mac: `brew install podman && podman machine init && podman machine start`.
-3. Set up the project. This creates `~/.ccloop/projects/myapp/`, outside this repository, so your settings are never published with it:
+3. Set up the project. This creates `~/.roastloop/projects/myapp/`, outside this repository, so your settings are never published with it:
 
 ```bash
-ccloop init myapp --repo ~/code/myapp --test "python -m pytest -q"
+roastloop init myapp --repo ~/code/myapp --test "python -m pytest -q"
 ```
 
 4. Fill in three files there: `project.toml` (private folders, protected files, limits), `context.md` (facts an agent would get wrong from the code alone) and `Containerfile` (what your tests need).
 5. Then:
 
 ```bash
-ccloop image myapp                     # once, and again when dependencies change
-ccloop doctor myapp                    # is everything ready?
-ccloop start myapp --brief example     # a file in the project's briefs/ folder
+roastloop image myapp                     # once, and again when dependencies change
+roastloop doctor myapp                    # is everything ready?
+roastloop start myapp --brief example     # a file in the project's briefs/ folder
 ```
 
 - The agents use your own Claude and Codex plans or API keys.
-- Your own request, without a file: `ccloop start myapp --ask "..." --done "..." --done "..."`.
+- Your own request, without a file: `roastloop start myapp --ask "..." --done "..." --done "..."`.
 
 ## Commands
 
 | Command | What it does |
 |---|---|
-| `ccloop status [run]` | All runs, or one run's report |
-| `ccloop models <project>` | Show or change the models |
-| `ccloop eval` | Measure how well Codex reviews |
-| `ccloop board` | Watch the work in your browser |
-| `ccloop board --phone` | The same on your phone |
-| `ccloop alerts` | A message on your phone when a run is done or needs you |
-| `ccloop diff <run>` | The change |
-| `ccloop approve <run>` / `reject <run>` | Your decision |
-| `ccloop ship <run>` | Push and deploy an approved run, or continue that |
-| `ccloop rule <run> C1 fix` (or `drop`) | Settle a finding the agents disagree on |
-| `ccloop answer <run> "..."` | Answer a question or give guidance |
-| `ccloop extend <run> --calls 6` | Raise a limit for this run only |
-| `ccloop stop <run>` / `resume <run>` | Stop safely; continue after a stop, crash or decision |
-| `ccloop check <run> --commit <id>` | Is this the approved commit? Exit code 0 or 1, for scripts |
-| `ccloop audit <run>` | The event log, and whether anything was altered |
+| `roastloop status [run]` | All runs, or one run's report |
+| `roastloop models <project>` | Show or change the models |
+| `roastloop eval` | Measure how well Codex reviews |
+| `roastloop board` | Watch the work in your browser |
+| `roastloop board --phone` | The same on your phone |
+| `roastloop alerts` | A message on your phone when a run is done or needs you |
+| `roastloop diff <run>` | The change |
+| `roastloop approve <run>` / `reject <run>` | Your decision |
+| `roastloop ship <run>` | Push and deploy an approved run, or continue that |
+| `roastloop rule <run> C1 fix` (or `drop`) | Settle a finding the agents disagree on |
+| `roastloop answer <run> "..."` | Answer a question or give guidance |
+| `roastloop extend <run> --calls 6` | Raise a limit for this run only |
+| `roastloop stop <run>` / `resume <run>` | Stop safely; continue after a stop, crash or decision |
+| `roastloop check <run> --commit <id>` | Is this the approved commit? Exit code 0 or 1, for scripts |
+| `roastloop audit <run>` | The event log, and whether anything was altered |
 
-- `touch ~/.ccloop/STOP` stops every run. Delete the file to allow them again.
+- `touch ~/.roastloop/STOP` stops every run. Delete the file to allow them again.
 
 ## Choose the models
 
@@ -76,12 +80,12 @@ ccloop start myapp --brief example     # a file in the project's briefs/ folder
 | Both reviews | GPT-6.3 Astra, through Codex | medium |
 
 ```bash
-ccloop models myapp                                      # shows them and lets you choose
-ccloop models myapp --build sonnet --claude-effort low   # changes them directly
-ccloop start myapp --brief example --design fable        # for this run only
+roastloop models myapp                                      # shows them and lets you choose
+roastloop models myapp --build sonnet --claude-effort low   # changes them directly
+roastloop start myapp --brief example --design fable        # for this run only
 ```
 
-- The list for Codex comes from your own Codex. GPT-6.3 Astra needs a recent one: update Codex if `ccloop doctor` says that it is not offered.
+- The list for Codex comes from your own Codex. GPT-6.3 Astra needs a recent one: update Codex if `roastloop doctor` says that it is not offered.
 
 ## Push and deploy after your approval
 
@@ -95,7 +99,7 @@ quiet = ["Mon-Fri 08:30-16:45"]
 timezone = "Asia/Kolkata"
 ```
 
-Then your one approval sets off the rest. ccloop does it, not an agent:
+Then your one approval sets off the rest. roastloop does it, not an agent:
 
 1. **At the start** it pulls, so that the run works on what is on GitHub.
 2. **You approve** the commit. The screen says what will follow.
@@ -105,7 +109,7 @@ Then your one approval sets off the rest. ccloop does it, not an agent:
 - If the branch on GitHub has moved meanwhile, it stops. The mix of both was never tested or approved.
 - If something newer is on the branch when the wait is over, it does not deploy.
 - Your deploy script counts as a protected file: a change to it needs a second yes.
-- `ccloop ship <run>` continues after a failure or a stop. Finished parts are not repeated.
+- `roastloop ship <run>` continues after a failure or a stop. Finished parts are not repeated.
 - It does not roll back. To undo a change, revert it and ship that.
 
 ## Let small changes pass without you
@@ -136,10 +140,10 @@ A finished change passes by itself only if **all** of this is true. Otherwise it
 Tests show that the loop works. An eval shows how good the review in it is. Try it before you let changes pass without you.
 
 ```bash
-ccloop eval --check              # free: are the cases themselves right?
-ccloop eval                      # 24 reviews, on your Codex plan
-ccloop eval --codex-effort high  # the same with more effort, to compare
-ccloop eval --history
+roastloop eval --check              # free: are the cases themselves right?
+roastloop eval                      # 24 reviews, on your Codex plan
+roastloop eval --codex-effort high  # the same with more effort, to compare
+roastloop eval --history
 ```
 
 - **12 changes, each in two versions:** one done right, one with a planted bug (a stop on the wrong side, a payment booked twice, a weakened test, ...). The project's own tests pass on both, so only the review can tell them apart.
@@ -147,7 +151,7 @@ ccloop eval --history
 - **You get** how many broken changes were caught, how many for the right reason, how many good ones were blocked, and what was missed.
 - **It is the real review step** of the loop, with the same prompt and sandbox. Codex can read neither the answers nor earlier results.
 - **24 reviews give a rough picture.** The score comes with its range. Use `--trials 3 --max-reviews 72` for a better one.
-- **Your own cases** say more than these. Copy the shape of a folder in `ccloop/eval_cases/`, start from bugs that really got through, and run `ccloop eval --cases <folder>`.
+- **Your own cases** say more than these. Copy the shape of a folder in `roastloop/eval_cases/`, start from bugs that really got through, and run `roastloop eval --cases <folder>`.
 - The cases are small and public. A good score here does not prove that large changes are reviewed as well.
 
 The design follows advice collected in [awesome-evals](https://github.com/benchflow-ai/awesome-evals): balanced cases, a pass or a fail instead of points, a clean start for every try, and reading what was missed.
@@ -155,8 +159,8 @@ The design follows advice collected in [awesome-evals](https://github.com/benchf
 ## Watch it work
 
 ```bash
-ccloop board           # your runs
-ccloop board --demo    # a sample run, free and offline
+roastloop board           # your runs
+roastloop board --demo    # a sample run, free and offline
 ```
 
 - **The wagon is the change.** A red flag is a problem that is still open. A signal turns green when that check has passed.
@@ -173,8 +177,8 @@ The work stays on your computer, which has to be awake and online. On a Mac, `ca
 ### Get a message when it needs you
 
 ```bash
-ccloop alerts          # asks: ntfy or telegram? Then it sends a test message
-ccloop alerts --off
+roastloop alerts          # asks: ntfy or telegram? Then it sends a test message
+roastloop alerts --off
 ```
 
 - **You get one** when a run is ready, needs a decision, has failed, or was pushed or deployed.
@@ -184,12 +188,12 @@ ccloop alerts --off
 ### Watch the board
 
 1. Install [Tailscale](https://tailscale.com/download) on the computer and the phone, and sign in to the same account on both.
-2. Run `ccloop board --phone` and scan the code. The first time, Tailscale may ask you to switch on HTTPS and gives you an address for that.
-3. Bookmark the page. It works again whenever `ccloop board --phone` is running.
+2. Run `roastloop board --phone` and scan the code. The first time, Tailscale may ask you to switch on HTTPS and gives you an address for that.
+3. Bookmark the page. It works again whenever `roastloop board --phone` is running.
 
 - **Nothing is opened to the internet.** Tailscale connects your own devices. The board still listens on this computer only.
 - **Two locks:** Tailscale must say that the device is signed in as you, and the page must know the key from the code.
-- **Lost your phone?** Remove it in Tailscale, and run `ccloop board --phone --new-key`.
+- **Lost your phone?** Remove it in Tailscale, and run `roastloop board --phone --new-key`.
 - With HTTPS on, your computer's Tailscale name appears in a public list of certificates. Rename it first if the name says too much.
 
 ### Start runs and ask questions
@@ -197,21 +201,21 @@ ccloop alerts --off
 [Claude Code's Remote Control](https://code.claude.com/docs/en/remote-control) lets you use a Claude session on your computer from the Claude app. It needs a paid Claude plan.
 
 ```bash
-cd ~/claude-codex-loop && caffeinate -i claude remote-control --name ccloop
+cd ~/roastloop && caffeinate -i claude remote-control --name roastloop
 ```
 
-Then ask it, for example: *Run this in the background and tell me when it needs me: `source .venv/bin/activate && ccloop start myapp --ask "..." --done "..."`*
+Then ask it, for example: *Run this in the background and tell me when it needs me: `source .venv/bin/activate && roastloop start myapp --ask "..." --done "..."`*
 
 ### Approve
 
-No agent can approve for you, and the board cannot either. Use an SSH app on the phone to open a real terminal on the computer (through Tailscale, with Remote Login switched on in the Mac's settings), then `ccloop approve <run>`. That app opens your whole computer, so lock it with your fingerprint or face.
+No agent can approve for you, and the board cannot either. Use an SSH app on the phone to open a real terminal on the computer (through Tailscale, with Remote Login switched on in the Mac's settings), then `roastloop approve <run>`. That app opens your whole computer, so lock it with your fingerprint or face.
 
 ## What the script enforces
 
 - **Your checkout is only read.** Agents work in a private copy without any `.git`.
 - **Claude has no shell.** It can read, search and, in the build step, edit files in that copy.
 - **Codex is in its read-only sandbox,** without web search.
-- **Neither agent can read your private folders:** your own checkout, `~/.ssh`, `~/.aws`, `~/.claude` and the like (the full list is `ALWAYS` in `ccloop/private.py`), ccloop's own phone key and alert token, plus what you list under `private`. For Codex the operating system refuses it, whatever program tries.
+- **Neither agent can read your private folders:** your own checkout, `~/.ssh`, `~/.aws`, `~/.claude` and the like (the full list is `ALWAYS` in `roastloop/private.py`), roastloop's own phone key and alert token, plus what you list under `private`. For Codex the operating system refuses it, whatever program tries.
 - **That is tried before any agent starts,** at every start and resume, by asking your own Codex to read a private file. If the read works, nothing starts.
 - **A change that adds a password, key or token is thrown away** and waits for you. The report names the file, line and kind, never the value.
 - **Neither agent loads your MCP servers, hooks or personal settings,** so no broker or cloud tools.
@@ -231,22 +235,22 @@ No agent can approve for you, and the board cannot either. Use an SSH app on the
 - **The secret check knows common formats only.** It misses others, and it does not look at what was in the project before the change.
 - **The terminal check is a speed bump.** A program running as you could imitate a person. Branch protection on GitHub is the stronger gate (for a private repository it needs a paid GitHub plan).
 - **The log shows tampering, it does not prevent it.** Whoever can rewrite the whole run folder can rebuild it.
-- **Whoever holds your unlocked phone can read the board** while `ccloop board --phone` is running: titles, plans and changes. They cannot decide anything with it.
+- **Whoever holds your unlocked phone can read the board** while `roastloop board --phone` is running: titles, plans and changes. They cannot decide anything with it.
 - **`isolation = "none"` runs agent-written code as you.** Use it only for the demo.
 - **Claude's dollar figure is Claude Code's own estimate.** Codex reports tokens only.
-- **A squash merge makes a new commit,** which `ccloop check` will not recognise. Use a merge commit, and check the approved commit itself.
+- **A squash merge makes a new commit,** which `roastloop check` will not recognise. Use a merge commit, and check the approved commit itself.
 
 ## Where things are
 
-- `~/.ccloop/runs/<project>/<run>/`
+- `~/.roastloop/runs/<project>/<run>/`
   - `report.md`: one page to decide from
   - `events.jsonl`: everything that happened, as a hash chain
   - `steps/`: every prompt, answer, diff and test log
-- `~/.ccloop/projects/<name>/`: settings, the context both agents share, and briefs
-- `ccloop/roles/`: what each role is told
-- `ccloop/controller.py`: the referee
-- `ccloop/board.py`, `ccloop/board_page/`: the board
-- `ccloop/phone.py`, `ccloop/alerts.py`: the way in for your phone, and the messages to it
+- `~/.roastloop/projects/<name>/`: settings, the context both agents share, and briefs
+- `roastloop/roles/`: what each role is told
+- `roastloop/controller.py`: the referee
+- `roastloop/board.py`, `roastloop/board_page/`: the board
+- `roastloop/phone.py`, `roastloop/alerts.py`: the way in for your phone, and the messages to it
 
 ## Shared instructions
 

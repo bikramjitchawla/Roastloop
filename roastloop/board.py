@@ -1,4 +1,4 @@
-"""`ccloop board`: a page on this computer that shows the work as it happens. It can only look.
+"""`roastloop board`: a page on this computer that shows the work as it happens. It can only look.
 
 It never writes to a run, takes no decisions and has no address that changes anything: approving stays a thing you
 do in a terminal. It answers this computer only, and only a page that knows the key in the address it printed,
@@ -210,7 +210,7 @@ _gates: dict = {}
 
 
 def gate(run) -> dict | None:
-    """What you need in front of you to decide. The checks are the ones `ccloop approve` makes, not a second opinion."""
+    """What you need in front of you to decide. The checks are the ones `roastloop approve` makes, not a second opinion."""
     s = run.state
     if s["status"] not in ("ready", "approved", "rejected") or s["head"] == s["base"]:
         return None
@@ -231,7 +231,7 @@ def gate(run) -> dict | None:
                  "notes": notes, "after": [report.clean(x) for x in ship.plan(Project.from_dict(s["project"]))] if s["status"] == "ready" else [], "size": f"{_plural(n, 'file')}, {_plural(sum(max(c.lines, 0) for c in marked['changes']), 'line')}",
                  "files": [{"path": report.clean(c.path), "what": report.gitops_kind(c), "protected": c.path in marked["protected"], "test": c.path in marked["tests"]}
                            for c in marked["changes"]],
-                 "approve": f"ccloop approve {s['id']}", "reject": f"ccloop reject {s['id']} --why \"...\""}
+                 "approve": f"roastloop approve {s['id']}", "reject": f"roastloop reject {s['id']} --why \"...\""}
         _gates[key] = (time.time(), value)
     return value
 
@@ -244,7 +244,7 @@ def choices(run) -> list[dict]:
     last = lambda f, who: next((report.clean(h["said"]).removeprefix("open. ").removeprefix("disputed. ")
                                   for h in reversed(f["history"]) if h["by"] == who), "")
     return [{"id": f["id"], "title": report.clean(f["title"]), "codex": last(f, "Codex") or report.clean(f["detail"]), "claude": last(f, "Claude"),
-             "fix": f"ccloop rule {s['id']} {f['id']} fix", "drop": f"ccloop rule {s['id']} {f['id']} drop"}
+             "fix": f"roastloop rule {s['id']} {f['id']} fix", "drop": f"roastloop rule {s['id']} {f['id']} drop"}
             for f in s["findings"] if f.get("contested") and f["status"] in controller.PENDING]
 
 
@@ -258,7 +258,7 @@ def diff(run) -> dict:
 
 class Handler(BaseHTTPRequestHandler):
     """GET only. There is no other method, so nothing can be changed through it."""
-    server_version, sys_version = "ccloop", ""
+    server_version, sys_version = "roastloop", ""
 
     def log_message(self, *args) -> None:
         pass
@@ -289,7 +289,7 @@ class Handler(BaseHTTPRequestHandler):
             name, kind = FILES[url.path]
             return self._send(200, (PAGE / name).read_bytes(), kind)
         if not hmac.compare_digest(self.headers.get("X-Board-Key", "").encode(), key.encode()):
-            return self._json({"error": "wrong key: open the address, or scan the code, that `ccloop board` shows"}, 403)
+            return self._json({"error": "wrong key: open the address, or scan the code, that `roastloop board` shows"}, 403)
         try:
             if url.path == "/api/runs":
                 return self._json([row(r) for r in reversed(store.runs())])
@@ -316,10 +316,10 @@ def address(s) -> str:
 
 
 def serve(port: int, show: bool, demo: bool, to_phone: bool = False, new_key: bool = False) -> int:
-    phone_key = phone.key(new_key) if to_phone else ""      # before a demo moves ccloop's folder
-    folder = tempfile.TemporaryDirectory(prefix="ccloop-board-") if demo else None
+    phone_key = phone.key(new_key) if to_phone else ""      # before a demo moves roastloop's folder
+    folder = tempfile.TemporaryDirectory(prefix="roastloop-board-") if demo else None
     if folder:
-        os.environ["CCLOOP_HOME"] = folder.name
+        os.environ["ROASTLOOP_HOME"] = folder.name
     try:
         s = server(port)
     except OSError as e:
@@ -352,11 +352,11 @@ def _show_code(link: str, login: str) -> None:
     code = qr.text(link)
     print(f"- On your phone: switch Tailscale on, then {'scan this' if code else 'open the address below'}.\n\n" + (f"{code}\n\n" if code else "")
           + f"- Or open {link}\n- It works only on devices signed in to Tailscale as {login}, and only while this is running.\n"
-          "- The code is a key: do not share a picture of it. `ccloop board --phone --new-key` makes the old one useless.", flush=True)
+          "- The code is a key: do not share a picture of it. `roastloop board --phone --new-key` makes the old one useless.", flush=True)
 
 
 def _demo() -> None:
-    """The stand-in run from `ccloop demo`, slowed down so that it can be watched."""
+    """The stand-in run from `roastloop demo`, slowed down so that it can be watched."""
     from . import demo as sample
     steps = sample.scenario()
     for answer in (*steps["claude"], *steps["codex"]):

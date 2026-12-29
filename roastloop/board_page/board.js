@@ -1,7 +1,7 @@
 'use strict'
 // Draws what /api/run says. It only ever reads. Text from the agents goes in as text, never as HTML.
 const KEY = location.hash.slice(1)
-const PHONE = !['127.0.0.1', 'localhost'].includes(location.hostname)       // opened through `ccloop board --phone`
+const PHONE = !['127.0.0.1', 'localhost'].includes(location.hostname)       // opened through `roastloop board --phone`
 const TERMINAL = PHONE ? 'a terminal on your computer' : 'a normal terminal'
 const $ = (id) => document.getElementById(id)
 const calm = matchMedia('(prefers-reduced-motion: reduce)')
@@ -297,7 +297,7 @@ function showChoices() {
     make('div', { class: 'sides' },
       make('div', { class: 'side Codex' }, make('b', {}, 'Codex says it must be fixed'), make('p', {}, c.codex), copy(c.fix, 'Copy: side with Codex')),
       make('div', { class: 'side Claude' }, make('b', {}, 'Claude says it is fine'), make('p', {}, c.claude), copy(c.drop, 'Copy: side with Claude')))]),
-  make('p', { class: 'quiet' }, `Paste your choice in ${TERMINAL}, then continue with `, make('code', {}, `ccloop resume ${run.id}`)))
+  make('p', { class: 'quiet' }, `Paste your choice in ${TERMINAL}, then continue with `, make('code', {}, `roastloop resume ${run.id}`)))
 }
 
 const said = (by, text) => make('div', { class: `said ${by}` }, make('b', {}, by), text)
@@ -314,7 +314,7 @@ const PANELS = {
       const file = /^diff --git a\/.* b\/(.*)$/.exec(l)
       return make('span', { class: file ? 'filename' : l[0] === '+' ? 'plus' : l[0] === '-' ? 'minus' : l.startsWith('@@') ? 'hunk' : '' }, file ? file[1] : l || ' ')
     })
-    return [make('pre', {}, ...lines), change.cut && make('p', { class: 'quiet' }, 'This is only the first part. Use ccloop diff for all of it.')].filter(Boolean)
+    return [make('pre', {}, ...lines), change.cut && make('p', { class: 'quiet' }, 'This is only the first part. Use roastloop diff for all of it.')].filter(Boolean)
   },
   plan: () => {
     const rows = Object.entries(run.plan).filter(([, v]) => v.length)
@@ -367,7 +367,7 @@ async function update() {
   busy = true
   try {
     runs = await get('/api/runs')
-    if (!runs.length) message('No runs yet', 'Start one in a terminal and it appears here:', make('code', {}, 'ccloop start <project> --ask "..." --done "..."'))
+    if (!runs.length) message('No runs yet', 'Start one in a terminal and it appears here:', make('code', {}, 'roastloop start <project> --ask "..." --done "..."'))
     else {
       if (!runs.some((r) => r.id === chosen)) { chosen = runs[0].id; moment = -1; place = before = null; told = -1; change = null }
       const wanted = chosen, got = await get(`/api/run?id=${encodeURIComponent(wanted)}`)
@@ -381,7 +381,7 @@ async function update() {
     }
   } catch (e) {
     seen = seenRuns = ''
-    message('The board has lost its connection', e instanceof TypeError ? (PHONE ? 'Check that Tailscale is on here, and that ccloop board --phone is running on your computer. This page then goes on by itself.' : 'Start it again with ccloop board, then open the address it prints.') : e.message)
+    message('The board has lost its connection', e instanceof TypeError ? (PHONE ? 'Check that Tailscale is on here, and that roastloop board --phone is running on your computer. This page then goes on by itself.' : 'Start it again with roastloop board, then open the address it prints.') : e.message)
   } finally { busy = false }
 }
 drawScene()

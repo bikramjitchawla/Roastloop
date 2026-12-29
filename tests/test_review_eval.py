@@ -4,8 +4,8 @@ import sys
 
 import pytest
 
-from ccloop import cli, config, review_eval, store
-from ccloop.review_eval import CASES, load_cases, prove, score, share
+from roastloop import cli, config, review_eval, store
+from roastloop.review_eval import CASES, load_cases, prove, score, share
 
 # Reviews like a person who knows the answers: it blocks a change that adds one of these lines, at that line.
 REVIEWER = '''
@@ -36,7 +36,7 @@ print(json.dumps({"type": "turn.completed", "usage": {"input_tokens": 90, "outpu
 
 @pytest.fixture
 def run(tmp_path, monkeypatch):
-    monkeypatch.setenv("CCLOOP_HOME", str(tmp_path / "home"))
+    monkeypatch.setenv("ROASTLOOP_HOME", str(tmp_path / "home"))
     cases = load_cases()
     (tmp_path / "reviewer.py").write_text(REVIEWER)
     (tmp_path / "bugs").write_text(json.dumps([[c.bug_file, c.bug_line] for c in cases]))
@@ -108,7 +108,7 @@ def test_a_small_number_of_cases_gives_a_wide_range():
 
 
 def test_it_asks_before_it_uses_your_plan(lab, steps, person, capsys, monkeypatch):
-    from ccloop import demo
+    from roastloop import demo
     file = demo.project(lab.folder / "p", steps, {"a.py": ""})
     monkeypatch.setattr(review_eval, "run_eval", lambda *a, **k: pytest.fail("started without a yes"))
     person("no")

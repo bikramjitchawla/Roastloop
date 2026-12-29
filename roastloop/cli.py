@@ -1,4 +1,4 @@
-"""ccloop: the commands you type."""
+"""roastloop: the commands you type."""
 import argparse
 import json
 import os
@@ -37,7 +37,7 @@ def project_file(name: str) -> Path:
 
 def projects() -> Path:
     """Your project settings live outside this repository, so they are never published with it."""
-    return Path(os.environ.get("CCLOOP_PROJECTS", store.home() / "projects")).expanduser()
+    return Path(os.environ.get("ROASTLOOP_PROJECTS", store.home() / "projects")).expanduser()
 
 
 def cmd_init(a) -> int:
@@ -48,7 +48,7 @@ def cmd_init(a) -> int:
     folder = projects() / a.name
     if folder.exists():
         raise RunError(f"{folder} already exists")
-    values = {"NAME": a.name, "REPO": str(repo), "BASE": a.base, "IMAGE": f"localhost/ccloop-{a.name}", "TEST": shlex.split(a.test)}
+    values = {"NAME": a.name, "REPO": str(repo), "BASE": a.base, "IMAGE": f"localhost/roastloop-{a.name}", "TEST": shlex.split(a.test)}
     text = (TEMPLATE / "project.toml").read_text(encoding="utf-8")
     for key, value in values.items():
         text = text.replace(f"@{key}@", json.dumps(value, ensure_ascii=False))
@@ -57,7 +57,7 @@ def cmd_init(a) -> int:
     for name, target in (("context.md", "context.md"), ("Containerfile", "Containerfile"), ("example-brief.md", "briefs/example.md")):
         shutil.copy(TEMPLATE / name, folder / target)
     load(folder / "project.toml")
-    print(f"- Created {folder}\n- Fill in context.md and the Containerfile, and list your protected files in project.toml\n- Then: ccloop image {a.name}")
+    print(f"- Created {folder}\n- Fill in context.md and the Containerfile, and list your protected files in project.toml\n- Then: roastloop image {a.name}")
     return 0
 
 
@@ -164,7 +164,7 @@ def cmd_diff(a) -> int:
 def cmd_stop(a) -> int:
     run = store.find(a.run)
     (run.folder / "STOP").touch()
-    print("- It stops within a second or two. `ccloop resume` continues it.")
+    print("- It stops within a second or two. `roastloop resume` continues it.")
     return 0
 
 
@@ -191,7 +191,7 @@ def cmd_extend(a) -> int:
 
 def _decided(run) -> int:
     waiting = run.state["status"] == "needs_you"
-    print(f"- Noted. {'Still to settle: ' + run.state['reason'] if waiting else 'Continue with: ccloop resume ' + run.state['id']}")
+    print(f"- Noted. {'Still to settle: ' + run.state['reason'] if waiting else 'Continue with: roastloop resume ' + run.state['id']}")
     return 0
 
 
@@ -272,7 +272,7 @@ def cmd_audit(a) -> int:
 def _need_image(project: Project) -> None:
     eng = verify.engine(project)
     if subprocess.run([eng, "image", "inspect", project.verify.image], capture_output=True).returncode:
-        raise RunError(f"the test image {project.verify.image} does not exist yet: run `ccloop image {project.name}` first")
+        raise RunError(f"the test image {project.verify.image} does not exist yet: run `roastloop image {project.name}` first")
 
 
 def cmd_image(a) -> int:
@@ -367,7 +367,7 @@ def cmd_eval(a) -> int:
         raise RunError("not started")
     out = review_eval.run_eval(codex, cases, a.trials, a.max_reviews)
     print(review_eval.text(out))
-    print(f"\n- Everything Codex said: {out['path']}\n- Earlier results: ccloop eval --history")
+    print(f"\n- Everything Codex said: {out['path']}\n- Earlier results: roastloop eval --history")
     return 0 if out["results"] else 1
 
 
@@ -388,8 +388,8 @@ def cmd_alerts(a) -> int:
     elif a.test:
         to = alerts.load()
         if not to:
-            raise RunError("alerts are not set up: run `ccloop alerts`")
-        alerts.send("ccloop", "This is a test.", to)
+            raise RunError("alerts are not set up: run `roastloop alerts`")
+        alerts.send("roastloop", "This is a test.", to)
         print(f"- Sent through {to['to']}")
     else:
         require_person("setting up alerts")
@@ -403,7 +403,7 @@ def cmd_demo(a) -> int:
 
 
 def parser() -> argparse.ArgumentParser:
-    p = argparse.ArgumentParser(prog="ccloop", description="Claude builds, Codex reviews, a script referees, you approve.")
+    p = argparse.ArgumentParser(prog="roastloop", description="Claude builds, Codex reviews, a script referees, you approve.")
     p.add_argument("--version", action="version", version=__version__)
     sub = p.add_subparsers(required=True, metavar="command")
 
@@ -461,6 +461,8 @@ def parser() -> argparse.ArgumentParser:
 def main(argv=None) -> int:
     a = parser().parse_args(argv)
     try:
+        if moved := store.adopt_old_home():
+            print(f"- {moved}", file=sys.stderr)
         return a.fn(a)
     except (RunError, ConfigError, GitError) as e:
         print(f"- {report.clean(e)}", file=sys.stderr)

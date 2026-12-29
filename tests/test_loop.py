@@ -1,7 +1,7 @@
 """The way through: what happens when, and who is told what."""
-from ccloop import controller, demo
-from ccloop.demo import finding
-from ccloop.gitops import Workspace
+from roastloop import cli, controller, demo, store
+from roastloop.demo import finding
+from roastloop.gitops import Workspace
 
 
 def review(*found, previous=(), verdict=None):
@@ -29,7 +29,7 @@ def test_commits_are_in_your_name(lab, steps, monkeypatch, tmp_path):
     assert lab.start(steps) == "ready"
     log = Workspace(lab.run.folder, lab.s["branch"]).git("log", "--format=%an <%ae>, %cn <%ce>%n%b", f"{lab.s['base']}..{lab.s['head']}")
     assert log.count("Asha Rao <asha@example.com>, Asha Rao <asha@example.com>") == 2
-    assert "Claude" not in log and f"ccloop run {lab.s['id']}" in log
+    assert "Claude" not in log and f"roastloop run {lab.s['id']}" in log
     assert [e["data"]["agent"] for e in lab.run.events() if e["kind"] == "answer"] == ["claude", "codex"] * 3
 
 
@@ -37,7 +37,7 @@ def test_without_a_git_name_commits_still_work(lab, steps, monkeypatch, tmp_path
     (tmp_path / "empty").write_text("")
     monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(tmp_path / "empty"))
     assert lab.start(steps) == "ready"
-    assert Workspace(lab.run.folder, lab.s["branch"]).git("log", "-1", "--format=%an <%ae>", lab.s["head"]).strip() == "ccloop <ccloop@localhost>"
+    assert Workspace(lab.run.folder, lab.s["branch"]).git("log", "-1", "--format=%an <%ae>", lab.s["head"]).strip() == "roastloop <roastloop@localhost>"
 
 
 def test_both_agents_get_the_same_context_and_brief(lab, steps):
@@ -161,3 +161,16 @@ def test_a_minor_finding_does_not_block_but_is_shown(lab, steps):
     steps["codex"][1] = review(finding("Name", "Could be clearer", "line 1", severity="minor"))
     assert lab.start(steps) == "ready"
     assert "C1, minor, open" in (lab.run.folder / "report.md").read_text()
+
+
+def test_the_old_folder_is_taken_over_once(tmp_path, monkeypatch, capsys):
+    """Settings, runs and a STOP file from when this was called ccloop must not be lost."""
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.delenv("ROASTLOOP_HOME", raising=False)
+    old, new = tmp_path / ".ccloop", tmp_path / ".roastloop"
+    (old / "projects" / "mine").mkdir(parents=True)
+    (old / "STOP").touch()
+    assert cli.main(["status"]) == 0 and "Moved your settings" in capsys.readouterr().err
+    assert (new / "projects" / "mine").is_dir() and (new / "STOP").exists() and not old.exists()
+    old.mkdir()
+    assert store.adopt_old_home() == "" and old.exists() and (new / "STOP").exists()

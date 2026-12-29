@@ -15,7 +15,7 @@ import urllib.request
 from . import leaks, qr, report, store
 from .store import RunError
 
-FILE = "alerts.json"            # in ccloop's own folder, readable by you only; no agent may read it (see private.py)
+FILE = "alerts.json"            # in roastloop's own folder, readable by you only; no agent may read it (see private.py)
 NTFY, TELEGRAM = "https://ntfy.sh/", "https://api.telegram.org/bot"
 TOKEN, TOPIC = r"[0-9]{6,12}:[A-Za-z0-9_-]{30,50}", r"[A-Za-z0-9_-]{16,64}"
 NEEDS = {"questions": "Claude has a question for you.", "disagree": "Claude and Codex disagree. You decide.",
@@ -43,13 +43,13 @@ def load() -> dict | None:
     except (OSError, ValueError, KeyError, TypeError):
         good = None
     if not good:
-        raise RunError(f"{path} cannot be used: set the alerts up again with `ccloop alerts`")
+        raise RunError(f"{path} cannot be used: set the alerts up again with `roastloop alerts`")
     return s
 
 
 def _call(address: str, body: dict) -> dict:
     """Errors never show the address, because Telegram's holds the token."""
-    ask = urllib.request.Request(address, json.dumps(body).encode(), {"Content-Type": "application/json", "User-Agent": "ccloop"})
+    ask = urllib.request.Request(address, json.dumps(body).encode(), {"Content-Type": "application/json", "User-Agent": "roastloop"})
     for last in (False, True):
         try:
             with _web.open(ask, timeout=10) as r:
@@ -94,7 +94,7 @@ def words(run) -> tuple[str, str]:
     name = " ".join(report.clean(s["title"]).split())[:100]
     if leaks.kind(name):
         name = "(title left out: it looks like it holds a secret)"
-    return f"{s['project']['name']}: {what[0]}", f"{name}\n{what[1]}\nccloop status {s['id'][:15]}"
+    return f"{s['project']['name']}: {what[0]}", f"{name}\n{what[1]}\nroastloop status {s['id'][:15]}"
 
 
 def tell(run, say=print) -> None:
@@ -114,7 +114,7 @@ def tell(run, say=print) -> None:
 def set_up() -> None:
     kind = input("- Where do you want them? Type `ntfy` (an app, no account) or `telegram` (a bot of your own): ").strip().lower()
     if kind == "ntfy":
-        to = {"to": "ntfy", "topic": f"ccloop-{secrets.token_urlsafe(18)}"}
+        to = {"to": "ntfy", "topic": f"roastloop-{secrets.token_urlsafe(18)}"}
         address = NTFY + to["topic"]
         print(f"- Install the ntfy app on your phone, tap +, and subscribe to this topic:\n\n  {to['topic']}\n")
         if code := qr.text(address):
@@ -132,7 +132,7 @@ def set_up() -> None:
         to = {"to": "telegram", "token": token, "chat": _chat(token, code)}
     else:
         raise RunError("nothing was changed: type ntfy or telegram")
-    send("ccloop", "Alerts work. You get one when a run is done or needs you.", to)
+    send("roastloop", "Alerts work. You get one when a run is done or needs you.", to)
     store.write_private(store.home() / FILE, json.dumps(to) + "\n")
     print("- Sent a test message. If it arrived, you are done.")
 

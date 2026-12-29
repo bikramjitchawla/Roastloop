@@ -52,7 +52,7 @@ class Verify:
     commands: list[list[str]] = field(default_factory=list)
     isolation: str = "container"    # "container", or "none" to run the tests directly on this computer
     image: str = ""
-    containerfile: str = ""         # relative to the project file; used by `ccloop image`
+    containerfile: str = ""         # relative to the project file; used by `roastloop image`
     image_files: list[str] = field(default_factory=list)   # the only repo files the image build can see
     engine: str = ""                # empty: podman if installed, else docker
     memory: str = "2g"

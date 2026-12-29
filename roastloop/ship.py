@@ -154,14 +154,14 @@ def ship(run: Run, say=print, sleep=time.sleep, deploy: bool | None = None) -> N
         try:
             _push(run, project, approval["commit"], done, say)
             if project.ship.deploy and held_back(run) and not deploy:
-                say(f"- Not deployed: your rules allow only the push. To deploy it: ccloop ship {run.state['id']}")
+                say(f"- Not deployed: your rules allow only the push. To deploy it: roastloop ship {run.state['id']}")
             elif project.ship.deploy:
                 _deploy(run, project, approval["commit"], done, say, sleep)
         except (GitError, RunError) as e:
             done["problem"] = str(e)
             run.save()
             run.event("ship_stopped", reason=str(e))
-            raise RunError(f"{e}\n- What is done stays done. Continue with: ccloop ship {run.state['id']}") from None
+            raise RunError(f"{e}\n- What is done stays done. Continue with: roastloop ship {run.state['id']}") from None
 
 
 def _push(run: Run, project: Project, commit: str, done: dict, say) -> None:
@@ -191,7 +191,7 @@ def _deploy(run: Run, project: Project, commit: str, done: dict, say, sleep) -> 
     if done["deployed"] == commit:
         return
     if until := quiet_until(project):
-        say(f"- The deploy waits for the quiet hours to end at {until:%H:%M}. Leave this open, or press Ctrl+C and run `ccloop ship {run.state['id']}` later")
+        say(f"- The deploy waits for the quiet hours to end at {until:%H:%M}. Leave this open, or press Ctrl+C and run `roastloop ship {run.state['id']}` later")
         run.event("deploy_waits", until=until.isoformat())
         while quiet_until(project):
             if run.stop_requested():

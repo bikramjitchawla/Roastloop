@@ -36,7 +36,7 @@ def problem(project: Project, known: list[dict]) -> str:
         return ""
     match = next((m for m in known if m["name"] == c.model), None)
     if not match:
-        return f"your Codex does not offer the model {c.model}: update Codex, or run `ccloop models {project.name}`"
+        return f"your Codex does not offer the model {c.model}: update Codex, or run `roastloop models {project.name}`"
     if c.effort and match["efforts"] and c.effort not in match["efforts"]:
         return f"{c.model} has no effort {c.effort!r}, only {', '.join(match['efforts'])}"
     return ""
