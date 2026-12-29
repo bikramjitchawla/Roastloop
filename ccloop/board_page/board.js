@@ -1,6 +1,8 @@
 'use strict'
 // Draws what /api/run says. It only ever reads. Text from the agents goes in as text, never as HTML.
 const KEY = location.hash.slice(1)
+const PHONE = !['127.0.0.1', 'localhost'].includes(location.hostname)       // opened through `ccloop board --phone`
+const TERMINAL = PHONE ? 'a terminal on your computer' : 'a normal terminal'
 const $ = (id) => document.getElementById(id)
 const calm = matchMedia('(prefers-reduced-motion: reduce)')
 const make = (tag, attrs = {}, ...kids) => {
@@ -269,7 +271,7 @@ function showSheet() {
     approve.classList.toggle('main', seenIt)
     hint.textContent = seenIt ? '' : 'You have not opened this change here yet.'
   }
-  const approve = copy(g.approve, 'Copy the approve command', false, () => { hint.textContent = `Paste it in a normal terminal. It asks you to type ${g.commit}.` })
+  const approve = copy(g.approve, 'Copy the approve command', false, () => { hint.textContent = `Paste it in ${TERMINAL}. It asks you to type ${g.commit}.` })
   $('sheet').className = same ? 'again' : 'first'
   $('sheet').replaceChildren(
     make('div', { class: 'papers' },
@@ -295,7 +297,7 @@ function showChoices() {
     make('div', { class: 'sides' },
       make('div', { class: 'side Codex' }, make('b', {}, 'Codex says it must be fixed'), make('p', {}, c.codex), copy(c.fix, 'Copy: side with Codex')),
       make('div', { class: 'side Claude' }, make('b', {}, 'Claude says it is fine'), make('p', {}, c.claude), copy(c.drop, 'Copy: side with Claude')))]),
-  make('p', { class: 'quiet' }, 'Paste your choice in a normal terminal, then continue with ', make('code', {}, `ccloop resume ${run.id}`)))
+  make('p', { class: 'quiet' }, `Paste your choice in ${TERMINAL}, then continue with `, make('code', {}, `ccloop resume ${run.id}`)))
 }
 
 const said = (by, text) => make('div', { class: `said ${by}` }, make('b', {}, by), text)
@@ -379,7 +381,7 @@ async function update() {
     }
   } catch (e) {
     seen = seenRuns = ''
-    message('The board has lost its connection', e instanceof TypeError ? 'Start it again with ccloop board, then open the address it prints.' : e.message)
+    message('The board has lost its connection', e instanceof TypeError ? (PHONE ? 'Check that Tailscale is on here, and that ccloop board --phone is running on your computer. This page then goes on by itself.' : 'Start it again with ccloop board, then open the address it prints.') : e.message)
   } finally { busy = false }
 }
 drawScene()

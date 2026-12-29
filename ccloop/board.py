@@ -3,20 +3,23 @@
 It never writes to a run, takes no decisions and has no address that changes anything: approving stays a thing you
 do in a terminal. It answers this computer only, and only a page that knows the key in the address it printed,
 because a run's files are readable by you alone and must not become readable by every program or user here.
+With `--phone` there is a second door, with a key of its own, for devices that are signed in as you: see phone.py.
 """
 import hmac
 import json
 import os
 import secrets
+import signal
 import tempfile
 import threading
 import time
 import webbrowser
+from contextlib import nullcontext
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
-from . import controller, models, report, rules, ship, store
+from . import controller, models, phone, qr, report, rules, ship, store
 from .config import Project
 from .gitops import GitError, Workspace
 
@@ -275,15 +278,18 @@ class Handler(BaseHTTPRequestHandler):
         self._send(code, json.dumps(value, ensure_ascii=False).encode(), "application/json")
 
     def do_GET(self) -> None:
-        port = self.server.server_address[1]
-        if self.headers.get("Host") not in (f"127.0.0.1:{port}", f"localhost:{port}"):     # a web page posing as this address
+        host = self.headers.get("Host", "")
+        if host not in self.server.doors:                   # a web page posing as this address
             return self._json({"error": "not this computer"}, 403)
+        key, login = self.server.doors[host]
+        if login and self.headers.get(phone.WHO) != login:  # Tailscale writes this, never the visitor
+            return self._json({"error": "this board is open to its owner's own devices only"}, 403)
         url = urlsplit(self.path)
         if url.path in FILES:
             name, kind = FILES[url.path]
             return self._send(200, (PAGE / name).read_bytes(), kind)
-        if not hmac.compare_digest(self.headers.get("X-Board-Key", "").encode(), self.server.key.encode()):
-            return self._json({"error": "wrong key: open the address that `ccloop board` printed"}, 403)
+        if not hmac.compare_digest(self.headers.get("X-Board-Key", "").encode(), key.encode()):
+            return self._json({"error": "wrong key: open the address, or scan the code, that `ccloop board` shows"}, 403)
         try:
             if url.path == "/api/runs":
                 return self._json([row(r) for r in reversed(store.runs())])
@@ -300,6 +306,7 @@ def server(port: int) -> ThreadingHTTPServer:
     s = ThreadingHTTPServer(("127.0.0.1", port), Handler)
     s.daemon_threads = True
     s.key = secrets.token_urlsafe(24)
+    s.doors = {f"{name}:{s.server_address[1]}": (s.key, "") for name in ("127.0.0.1", "localhost")}
     return s
 
 
@@ -308,7 +315,8 @@ def address(s) -> str:
     return f"http://127.0.0.1:{s.server_address[1]}/#{s.key}"
 
 
-def serve(port: int, show: bool, demo: bool) -> int:
+def serve(port: int, show: bool, demo: bool, to_phone: bool = False, new_key: bool = False) -> int:
+    phone_key = phone.key(new_key) if to_phone else ""      # before a demo moves ccloop's folder
     folder = tempfile.TemporaryDirectory(prefix="ccloop-board-") if demo else None
     if folder:
         os.environ["CCLOOP_HOME"] = folder.name
@@ -319,10 +327,18 @@ def serve(port: int, show: bool, demo: bool) -> int:
     if demo:
         threading.Thread(target=_demo, daemon=True).start()
     print(f"- The board: {address(s)}\n- It only shows. Decisions stay in the terminal.\n- Ctrl+C closes it; runs go on.", flush=True)
-    if show:
-        webbrowser.open(address(s))
+    if to_phone and threading.current_thread() is threading.main_thread():
+        for end in (signal.SIGTERM, signal.SIGHUP):         # a closed terminal must not leave the way in open
+            signal.signal(end, signal.default_int_handler)
     try:
-        s.serve_forever()
+        with phone.door(s.server_address[1]) if to_phone else nullcontext() as way:
+            if way:
+                host, login = way
+                s.doors[host] = (phone_key, login)
+                _show_code(f"https://{host}/#{phone_key}", login)
+            if show:
+                webbrowser.open(address(s))
+            s.serve_forever()
     except KeyboardInterrupt:
         print()
     finally:
@@ -330,6 +346,13 @@ def serve(port: int, show: bool, demo: bool) -> int:
         if folder:
             folder.cleanup()
     return 0
+
+
+def _show_code(link: str, login: str) -> None:
+    code = qr.text(link)
+    print(f"- On your phone: switch Tailscale on, then {'scan this' if code else 'open the address below'}.\n\n" + (f"{code}\n\n" if code else "")
+          + f"- Or open {link}\n- It works only on devices signed in to Tailscale as {login}, and only while this is running.\n"
+          "- The code is a key: do not share a picture of it. `ccloop board --phone --new-key` makes the old one useless.", flush=True)
 
 
 def _demo() -> None:

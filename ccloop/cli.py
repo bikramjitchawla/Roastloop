@@ -9,7 +9,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from . import __version__, config, controller, gitops, models, private, process, report, ship, store, verify
+from . import __version__, alerts, config, controller, gitops, models, private, process, report, ship, store, verify
 from .config import ConfigError, Project, load
 from .controller import Controller
 from .gitops import GitError, Workspace
@@ -68,6 +68,16 @@ def show(run) -> None:
 def work(run) -> int:
     status = Controller(run).advance()
     show(run)
+    try:
+        status = _finished(run, status)
+    finally:
+        alerts.tell(run)
+    print(f"- Everything is in {run.folder}")
+    return {"ready": 0, "approved": 0, "needs_you": 3, "stopped": 4}.get(status, 1)
+
+
+def _finished(run, status: str) -> str:
+    """A finished run that your own rules let pass goes on by itself."""
     if status == "ready" and Project.from_dict(run.state["project"]).auto.approve:
         if reasons := controller.by_rules(run):
             print("- This one is for you to decide:\n" + "\n".join(f"  - {report.clean(x)}" for x in reasons))
@@ -76,8 +86,7 @@ def work(run) -> int:
             if run.state["project"]["ship"]["push"]:
                 ship.ship(run)
             status = "approved"
-    print(f"- Everything is in {run.folder}")
-    return {"ready": 0, "approved": 0, "needs_you": 3, "stopped": 4}.get(status, 1)
+    return status
 
 
 def _wanted_models(a) -> dict:
@@ -227,7 +236,11 @@ def cmd_ship(a) -> int:
     held = ship.held_back(run)
     if held:
         require_person("deploying a change that your rules only allowed to be pushed")
-    ship.ship(run, deploy=True if held else None)
+    try:
+        ship.ship(run, deploy=True if held else None)
+    finally:
+        if run.state.get("ship"):
+            alerts.tell(run)
     print("\n".join(f"- {x}" for x in report.next_steps(run)))
     return 0
 
@@ -360,7 +373,28 @@ def cmd_eval(a) -> int:
 
 def cmd_board(a) -> int:
     from . import board
-    return board.serve(a.port, not a.no_open, a.demo)
+    if a.new_key and not a.phone:
+        raise RunError("--new-key goes with --phone")
+    if a.phone:
+        require_person("opening the board to your phone")
+    return board.serve(a.port, not a.no_open, a.demo, a.phone, a.new_key)
+
+
+def cmd_alerts(a) -> int:
+    path = store.home() / alerts.FILE
+    if a.off:
+        path.unlink(missing_ok=True)
+        print("- Alerts are off")
+    elif a.test:
+        to = alerts.load()
+        if not to:
+            raise RunError("alerts are not set up: run `ccloop alerts`")
+        alerts.send("ccloop", "This is a test.", to)
+        print(f"- Sent through {to['to']}")
+    else:
+        require_person("setting up alerts")
+        alerts.set_up()
+    return 0
 
 
 def cmd_demo(a) -> int:
@@ -403,7 +437,11 @@ def parser() -> argparse.ArgumentParser:
     add("status", cmd_status, "List the runs, or show one", (["run"], {"nargs": "?"}))
     add("board", cmd_board, "Watch the work in your browser (it only shows, it cannot decide)",
         (["--port"], {"type": int, "default": 5299}), (["--no-open"], {"action": "store_true", "help": "print the address, open nothing"}),
-        (["--demo"], {"action": "store_true", "help": "show the stand-in run instead of yours: free and offline"}))
+        (["--demo"], {"action": "store_true", "help": "show the stand-in run instead of yours: free and offline"}),
+        (["--phone"], {"action": "store_true", "help": "also open it on your own phone, through Tailscale"}),
+        (["--new-key"], {"action": "store_true", "help": "with --phone: make the code you scanned before useless"}))
+    add("alerts", cmd_alerts, "Get a message on your phone when a run is done or needs you",
+        (["--test"], {"action": "store_true", "help": "send a test message"}), (["--off"], {"action": "store_true", "help": "stop them, and forget the token"}))
     add("diff", cmd_diff, "Show the change", run)
     add("stop", cmd_stop, "Stop a run safely", run)
     add("resume", cmd_resume, "Continue after a stop, a crash, a failure or your decision", run)
