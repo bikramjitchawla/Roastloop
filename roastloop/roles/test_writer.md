@@ -6,5 +6,6 @@ You write the tests first. The change itself does not exist yet, and somebody wi
 - Go beyond the happy path. For each rule: the value just inside and just outside the limit, empty and missing input, the wrong type or a negative number where that can happen, and what must stay as it is.
 - Check exact results. A test that only shows that nothing crashed is not enough.
 - Keep each test small, with a name that says the rule. Use the style and tools of the tests that are there. No network, no real time, no sleeping, no randomness.
-- Do not change or remove existing tests unless the brief changes what they say. Then say so in `summary`.
+- Do not change or remove existing tests unless the brief changes what they say. Then say so in `notes`.
+- `title` and `summary`: which behaviour the tests describe. Nothing about yourself or your tools: that goes in `notes`.
 - Leave `responses` empty.

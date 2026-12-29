@@ -232,6 +232,7 @@ roastloop eval --history
 - **You get** how many broken changes were caught, how many for the right reason, how many good ones were blocked, and what was missed.
 - **It is the real review step** of the loop, with the same prompt and sandbox. Codex can read neither the answers nor earlier results.
 - **On the board,** "Evals" shows the progress of a running one, results side by side, and what Codex said about each change, with missed bugs and false alarms first.
+- **To see what new reviewer instructions do,** run it before and after, with the same model. On the board and in `--history`, such results are marked "other instructions".
 - **24 reviews give a rough picture.** The score comes with its range. Use `--trials 3 --max-reviews 72` for a better one.
 - **Your own cases** say more than these. Copy the shape of a folder in `roastloop/eval_cases/`, start from bugs that really got through, and run `roastloop eval --cases <folder>`.
 - The cases are small and public. A good score here does not prove that large changes are reviewed as well.
@@ -305,6 +306,9 @@ No agent can approve for you, and the board cannot either. Use an SSH app on the
 - **Tests run on a clean copy of one exact commit,** in a container without network or credentials. What an agent says about tests is never used.
 - **Codex's approval counts only** when nothing blocking is open on the same commit that passed the tests.
 - **A finding that Claude disputes and Codex keeps open goes to you,** with both sides.
+- **You get one commit,** however many rounds it took. The rounds are folded together before the last tests and review, never after, so the commit you approve is the very one that was tested and reviewed. Every round stays in the run folder: its diff under `steps/`, and its commit under `refs/roastloop/rounds/` in `repo.git`.
+- **The commit message is about the change only.** What Claude says about itself or about test runs is taken out of it and put in the report.
+- **Codex blocks what can really happen,** in your project or with realistic input. Security problems with untrusted input, lost data and wrong amounts of money always block. Purely theoretical cases are only noted.
 - **Commits are in your name,** the one in your git settings (`git config user.name`). The message names the run, and the run's log says which agent did what.
 - **An approval is for one commit id.** Yours needs a terminal and the commit typed in, and is refused inside Claude Code or Codex.
 - **Protected files** are pointed out and need a second yes. **Forbidden files** (`.env`, keys, agent settings, anything you list) are thrown away.

@@ -35,6 +35,27 @@ def slug(text: str) -> str:
     return "-".join(re.findall(r"[a-z0-9]+", text.lower())[:5]) or "run"
 
 
+# What a message says about the one who wrote it or about a test run, instead of about the change.
+_ASIDE = re.compile(r"\b(I|I'm|I've|I'd|my|me)\b|\b(no|without a) shell\b|\breferee\b"
+                    r"|\b[Tt]ests? (now |all |still )*(pass|passed)\b(?! (a|an|the|in|on)\b)|\b[Tt]ests? \w* ?\w*n[o']t (yet )?(been )?(run|executed)\b")
+
+
+def message(said: dict, fallback: str) -> tuple[str, str, str]:
+    """(title, body, what does not belong in a commit message). Nothing Claude said is lost: the rest goes in the report."""
+    asides = [str(said.get("notes") or "").strip()]
+    lines = []
+    for line in str(said["summary"]).strip().splitlines():
+        kept = []
+        for sentence in re.split(r"(?<=[.!?])\s+(?=\S)", line):
+            (asides if _ASIDE.search(sentence) else kept).append(sentence.strip() if _ASIDE.search(sentence) else sentence)
+        if kept or not line.strip():
+            lines.append(" ".join(kept))
+    title = " ".join(str(said.get("title") or "").split()).rstrip(".")
+    if not title or len(title) > 100 or _ASIDE.search(title):
+        title = fallback
+    return title, re.sub(r"\n{3,}", "\n\n", "\n".join(lines)).strip(), " ".join(a for a in asides if a)
+
+
 def check_brief(text: str) -> str:
     """The title. A brief must say what done means, or nobody can judge the result."""
     heading = re.search(r"^#+\s*done when\b.*\n+((?:(?!#).*\n?)+)", text, re.I | re.M)
@@ -190,7 +211,7 @@ class Controller:
         if other and not gitops.forbidden([gitops.Change(p, "M", "", 0) for p in other], self.project):
             self.ws.reset(self.s["head"])
             return self._tests_again(f"only test files may change in this step, and you touched {', '.join(other[:5])}")
-        commit = self._commit(value["summary"], False, "tests")
+        commit = self._commit(value, False, "tests")
         if not commit:
             return self._tests_again("there is no new test")
         step = self.run.new_step("red")
@@ -228,12 +249,12 @@ class Controller:
             sections.append(("Review findings to answer", self._findings_text(todo)))
         self.ws.reset(self.s["head"])
         value = self._ask("fix" if fixing else "build", "claude", "developer", sections, "build", edit=True)
-        commit = self._commit(value["summary"], fixing)
+        commit = self._commit(value, fixing)
         self._take_responses(todo, value["responses"], changed=bool(commit))
         if not commit and not any(f["status"] == "disputed" for f in todo):
             raise Pause("needs_you", "Claude changed nothing and disputed nothing", "no_change")
         if commit:
-            self.s.update(head=commit, summary=value["summary"], test_log="")
+            self.s.update(head=commit, test_log="")
         self._go("verify")
         most = self.project.limits.diff_lines           # 0: the owner does not want to be asked because of the size
         size = sum(max(c.lines, 0) for c in self.ws.changes(self.s["base"], self.s["head"]))
@@ -289,7 +310,7 @@ class Controller:
                  for c in changes]
         notes += [f"- existing test edited or deleted: `{t}`" for t in gitops.touched_tests(changes, self.project)]
         self._review_with("review", "reviewer", "code", [
-            ("The design", _bullets(self.s["design"])), ("What the developer says", self.s["summary"]),
+            ("The design", _bullets(self.s["design"])), ("What the developer says", "\n\n".join([self.s["summary"], *self.s.get("remarks", [])]).strip()),
             ("Files touched", "\n".join(notes)),
             ("Test result from the referee", f"All checks passed on commit {self.s['verified']}." + _held(self.s.get("unnoticed"))),
             ("The change", _fence(self.ws.diff(self.s["base"], self.s["head"]), "diff"))])
@@ -323,8 +344,11 @@ class Controller:
         self.run.event("checks", step=step.name, ok=result["ok"], commit=result["commit"], checks=result["checks"])
         return result
 
-    def _commit(self, summary: str, fixing: bool, step_name: str = "") -> str | None:
-        """Check what was touched, then commit it. Returns None when nothing changed."""
+    def _commit(self, said: dict, fixing: bool, step_name: str = "") -> str | None:
+        """Check what was touched, then commit it. Returns None when nothing changed.
+
+        The change is always one commit on the base, however many rounds it took. That happens here, before the tests
+        and the review, so what you approve is the very commit that was tested and reviewed."""
         nested = self.ws.nested_git()
         changes = [] if nested else self.ws.stage()
         bad = [f"{n}: nested repositories are not allowed" for n in nested] + gitops.forbidden(changes, self.project)
@@ -334,17 +358,23 @@ class Controller:
             raise Pause("needs_you", "the change touched files it must not: " + "; ".join(bad), "forbidden")
         if not changes:
             return None
+        title, summary, notes = message(said, self.s["title"])
         found = leaks.in_diff(self.ws.added_lines())
-        if said := leaks.kind(summary):
-            found.append(f"the commit message looks like it holds {said}")
+        if kind := leaks.kind(title) or leaks.kind(summary):
+            found.append(f"the commit message looks like it holds {kind}")
         if found:
             self.ws.reset(self.s["head"])
             self.run.event("secret_refused", problems=found)
             raise Pause("needs_you", "the change seems to add a secret, so it was thrown away: " + "; ".join(found[:10]), "secret")
         step_name = step_name or ("fix" if fixing else "build")
-        title = {"fix": "Fix: ", "tests": "Tests first: "}.get(step_name, "") + self.s["title"]
-        commit = self.ws.commit(f"{title}\n\n{summary}\n\nroastloop run {self.s['id']}",
-                                self.s.get("author") or gitops.owner(self.project.repo))
+        if not self.ws.differs(self.s["base"]):
+            self.ws.reset(self.s["head"])
+            raise Pause("needs_you", "Claude took the whole change back", "no_change")
+        commit = self.ws.commit_on(self.s["base"], "\n\n".join(x for x in (title, summary, f"roastloop run {self.s['id']}") if x),
+                                   self.s.get("author") or gitops.owner(self.project.repo), f"{self.s['steps']:02d}-{step_name}")
+        self.s["summary"] = summary
+        if notes and notes not in self.s.setdefault("remarks", []):        # often the same words after every round
+            self.s["remarks"].append(notes)
         step = self.run.folder / "steps" / f"{self.s['steps']:02d}-{step_name}" / "change.diff"
         step.write_text(self.ws.diff(self.s["head"], commit), encoding="utf-8")
         self.run.record_file(step)

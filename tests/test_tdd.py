@@ -18,9 +18,8 @@ def steps():
     return copy.deepcopy(demo.scenario(first=True))
 
 
-def files_of(lab, commit):
-    ws = Workspace(lab.run.folder, lab.s["branch"])
-    return [c.path for c in ws.changes(f"{commit}~1", commit)]
+def files_of(lab, before, commit):
+    return [c.path for c in Workspace(lab.run.folder, lab.s["branch"]).changes(before, commit)]
 
 
 def events(lab, kind):
@@ -31,7 +30,7 @@ def test_the_tests_come_first_and_are_seen_to_fail(lab, steps):
     assert lab.start(steps, ON) == "ready"
     commits = events(lab, "commit")
     assert [c["what"] for c in commits] == ["tests", "build", "fix"]
-    assert files_of(lab, commits[0]["commit"]) == ["test_stats.py"] and files_of(lab, commits[1]["commit"]) == ["stats.py"]
+    assert files_of(lab, lab.s["base"], commits[0]["commit"]) == ["test_stats.py"] and files_of(lab, commits[0]["commit"], commits[1]["commit"]) == ["stats.py"]
     assert all(r["ok"] for r in events(lab, "red"))
     write, build = (c["prompt"] for c in lab.calls("claude")[1:3])
     assert "You write the tests first" in write and "written first and fail today" in build and "ZeroDivisionError" in build
