@@ -456,6 +456,28 @@ def test_a_crash_in_the_middle_loses_nothing(lab, steps, monkeypatch, moment):
     assert len(log) == 2
 
 
+@pytest.mark.parametrize("moment", range(1, 5))
+def test_a_run_that_was_cut_off_while_being_set_up_does_not_go_on(lab, steps, monkeypatch, moment, capsys):
+    """It could be without its brief, its context or an attachment, and nobody would notice."""
+    path = demo.project(lab.folder / "p", steps, {"stats.py": demo.CODE, "test_stats.py": demo.TEST})
+    text = {"source": "x.md", "name": "x.md", "text": "fees\n", "sha256": hashlib.sha256(b"fees\n").hexdigest()}
+    real, count = store.Run.event, []
+
+    def cut(self, *a, **k):
+        count.append(1)
+        if len(count) > moment:
+            raise MemoryError
+        return real(self, *a, **k)
+    monkeypatch.setattr(store.Run, "event", cut)
+    with pytest.raises(MemoryError):
+        controller.create_run(config.load(path), demo.BRIEF, [text])
+    monkeypatch.setattr(store.Run, "event", real)
+    (run,) = store.runs()
+    assert cli.main(["resume", run.state["id"]]) == cli.main(["resume", run.state["id"]]) == 1
+    said = capsys.readouterr().out
+    assert "cut off while it was being set up" in said and "Start it again with `roastloop start`" in said and lab.calls() == []
+
+
 def test_one_controller_at_a_time(lab, steps):
     lab.start(steps)
     with lab.run.lock(), pytest.raises(RunError, match="another terminal"):

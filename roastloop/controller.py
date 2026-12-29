@@ -73,7 +73,7 @@ def create_run(project: Project, brief: str, attached: list[dict] | tuple = ()) 
         "base": commit, "head": commit, "branch": f"roastloop/{run_id}",
         "verified": None, "reviewed": None, "steps": 0, "calls": 0, "usd": 0.0, "tokens": 0,
         "design_rounds": 0, "fix_rounds": 0, "design": None, "summary": "", "findings": [], "notes": [],
-        "test_log": "", "approval": None})
+        "test_log": "", "approval": None, "set_up": False})
     run.event("created", title=title, base=commit, repo=project.repo)
     with run.lock():
         ws = Workspace.create(run.folder, run.state["branch"], project.repo, full, commit)
@@ -88,6 +88,7 @@ def create_run(project: Project, brief: str, attached: list[dict] | tuple = ()) 
             run.record_file(path)
             run.event("attached", source=a["source"], sha256=a["sha256"], file=str(path.relative_to(run.folder)))
             run.state.setdefault("attached", []).append({"source": a["source"], "sha256": a["sha256"], "file": str(path.relative_to(run.folder))})
+        run.state["set_up"] = True          # last: a run that was cut off before this has no complete brief, context or attachments
         run.save()
     return run
 
@@ -116,6 +117,9 @@ class Controller:
                 self.run.event("recovered", note="the last log line was cut short by a crash and was dropped")
             if self.run.stop_requested():
                 raise RunError("a STOP file is in place: remove it first (`roastloop resume` removes this run's own)")
+            if not self.s.get("set_up", True):
+                self._pause("failed", "it was cut off while it was being set up, so something may be missing: start it again", "setup")
+                return self.s["status"]
             self._recover_commit()
             self.s.update(status="running", reason="", reason_code="")
             self.run.save()

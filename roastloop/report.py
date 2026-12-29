@@ -64,6 +64,8 @@ def next_steps(run) -> list[str]:
                 "rounds": [f"Give guidance and one more try: `roastloop answer {i} \"...\"`",
                            f"Or settle a finding: `roastloop rule {i} <finding> drop --note \"...\"`"],
                 }.get(s["reason_code"], [f"Give guidance and one more try: `roastloop answer {i} \"...\"`"]) + [f"Then: `roastloop resume {i}`"]
+    if s["reason_code"] == "setup":
+        return ["Start it again with `roastloop start`: nothing was done in this one"]
     if s["status"] in ("stopped", "failed") or run.paused():
         return [f"Continue where it left off: `roastloop resume {i}`"]
     return []
