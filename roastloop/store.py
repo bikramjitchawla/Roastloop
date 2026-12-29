@@ -36,8 +36,8 @@ def adopt_old_home() -> str:
     return f"Moved your settings and runs from {old} to {new}"
 
 
-def now() -> str:
-    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+def now(exact: str = "seconds") -> str:
+    return datetime.now(timezone.utc).isoformat(timespec=exact)
 
 
 def sha256(path: Path) -> str:
