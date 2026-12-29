@@ -267,7 +267,7 @@ No agent can approve for you, and the board cannot either. Use an SSH app on the
 - **Commits are in your name,** the one in your git settings (`git config user.name`). The message names the run, and the run's log says which agent did what.
 - **An approval is for one commit id.** Yours needs a terminal and the commit typed in, and is refused inside Claude Code or Codex.
 - **Protected files** are pointed out and need a second yes. **Forbidden files** (`.env`, keys, agent settings, anything you list) are thrown away.
-- **Limits:** rounds, calls, minutes, Claude dollars and size of the change.
+- **Limits:** rounds, calls, minutes and Claude dollars. The size of a change is not limited, unless you set `diff_lines` under `[limits]`: then a bigger one waits for you.
 - **Nothing is merged, pushed or deployed without your approval, or that of the rules you wrote,** and nothing at all unless you switch it on. The agents can do none of it.
 
 ## What this does not protect against

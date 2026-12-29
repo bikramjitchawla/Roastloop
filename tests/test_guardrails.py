@@ -98,9 +98,9 @@ def test_a_planted_git_folder_cannot_run_anything(lab, steps):
     assert not marker.exists() and not (lab.run.folder / "workspace" / ".git").exists()
 
 
-def test_a_big_change_waits_for_you(lab, steps):
+def test_a_big_change_waits_for_you_only_if_you_set_a_limit(lab, steps):
     steps["claude"][1]["write"]["notes.txt"] = "line\n" * 500
-    assert lab.start(steps) == "needs_you" and lab.s["reason_code"] == "size"
+    assert lab.start(steps, "[limits]\ndiff_lines = 400") == "needs_you" and lab.s["reason_code"] == "size"
     controller.extend(lab.run, 0, 0, 0, 300)
     assert lab.go() == "ready"
 

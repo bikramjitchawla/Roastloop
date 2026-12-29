@@ -75,7 +75,7 @@ def test_the_story_of_a_run(lab, steps, web):
 
 def test_a_commit_that_was_not_tested_shows_no_green_signal(lab, steps, web):
     steps["claude"][1]["write"]["notes.txt"] = "line\n" * 500
-    assert lab.start(steps) == "needs_you"
+    assert lab.start(steps, "[limits]\ndiff_lines = 400") == "needs_you"
     live = json.loads(web(f"/api/run?id={lab.s['id']}")[1])["live"]
     assert live["commit"] and not live["passed"]["verify"] and not live["passed"]["review"] and "limit" in live["detail"]
 

@@ -200,9 +200,10 @@ class Controller:
         if commit:
             self.s.update(head=commit, summary=value["summary"], test_log="")
         self._go("verify")
+        most = self.project.limits.diff_lines           # 0: the owner does not want to be asked because of the size
         size = sum(max(c.lines, 0) for c in self.ws.changes(self.s["base"], self.s["head"]))
-        if commit and size > self.project.limits.diff_lines:
-            raise Pause("needs_you", f"the change is {size} lines, above the limit of {self.project.limits.diff_lines}", "size")
+        if commit and most and size > most:
+            raise Pause("needs_you", f"the change is {size} lines, above the limit of {most}", "size")
 
     def _verify(self) -> None:
         if self.s["verified"] == self.s["head"]:        # only disputes, no new commit: nothing new to test
@@ -448,7 +449,8 @@ def extend(run: Run, rounds: int, calls: int, usd: float, lines: int) -> None:
         for key, more in (("fix_rounds", rounds), ("design_rounds", rounds), ("agent_calls", calls), ("claude_usd_total", usd), ("diff_lines", lines)):
             if more < 0:
                 raise RunError("a limit can only be raised here")
-            limits[key] += more
+            if key != "diff_lines" or limits[key]:      # no limit stays no limit
+                limits[key] += more
         Project.from_dict(run.state["project"]).check()
         run.event("limits_raised", rounds=rounds, calls=calls, usd=usd, lines=lines)
         if run.state["reason_code"] not in ("disagree", "questions"):

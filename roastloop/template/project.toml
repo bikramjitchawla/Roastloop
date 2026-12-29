@@ -19,7 +19,7 @@ claude_usd_per_call = 3.0
 claude_usd_total = 12.0
 call_minutes = 20
 verify_minutes = 10
-diff_lines = 400
+diff_lines = 0               # 0: no limit. 400 would ask you about every change above 400 lines
 
 # `roastloop models` shows and changes these.
 [claude]

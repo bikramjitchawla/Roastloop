@@ -174,3 +174,8 @@ def test_the_old_folder_is_taken_over_once(tmp_path, monkeypatch, capsys):
     assert (new / "projects" / "mine").is_dir() and (new / "STOP").exists() and not old.exists()
     old.mkdir()
     assert store.adopt_old_home() == "" and old.exists() and (new / "STOP").exists()
+
+
+def test_the_size_of_a_change_is_no_reason_to_stop(lab, steps):
+    steps["claude"][1]["write"]["notes.txt"] = "line\n" * 5000
+    assert lab.start(steps) == "ready"

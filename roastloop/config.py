@@ -28,7 +28,7 @@ class Limits:
     claude_usd_total: float = 12.0
     call_minutes: float = 20
     verify_minutes: float = 10
-    diff_lines: int = 400           # added + removed lines before you are asked
+    diff_lines: int = 0             # added + removed lines before you are asked; 0: never ask because of the size
     retries: int = 1                # extra tries when an agent crashes or answers in the wrong format
 
 

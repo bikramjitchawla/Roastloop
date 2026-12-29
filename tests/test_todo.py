@@ -93,7 +93,7 @@ def test_looking_changes_nothing_and_leaves_no_copy(bench):
 
 
 @pytest.mark.parametrize("change, why", [
-    ({"files": ["conf/.env"]}, "forbidden"), ({"size": 9999}, "too big"), ({"done": ["", " - "]}, "when it is done"), ({"quote": "   "}, "not in stats.py"),
+    ({"files": ["conf/.env"]}, "forbidden"), ({"done": ["", " - "]}, "when it is done"), ({"quote": "   "}, "not in stats.py"),
     ({"quote": "re"}, "not in stats.py"), ({"why": "The key ghp_" + "a1B2" * 9 + " is in the code"}, "looks like a secret"), ({"file": ""}, "names no file")])
 def test_what_plain_code_throws_out(bench, change, why):
     b = bench().ideas([idea(**change)], [])
@@ -320,3 +320,9 @@ def test_the_board_shows_the_list(bench, capsys):
     b.roastloop("skip", 1)
     b.roastloop("skip", 2)
     assert board.lists() == []
+
+
+def test_a_size_limit_of_your_own_holds_for_ideas_too(bench):
+    for settings, kept in (("", 1), ("[limits]\ndiff_lines = 100", 0)):
+        b = bench(f"size{kept}", settings).ideas([idea(size=101)], [check(1)])
+        assert len(Search(load(b.file), lambda text: None).run()) == kept
