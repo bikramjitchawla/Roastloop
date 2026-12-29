@@ -1,7 +1,9 @@
 """What must not be possible."""
 import fcntl
+import hashlib
 import http.client
 import json
+import os
 import sys
 import threading
 import time
@@ -9,7 +11,7 @@ from pathlib import Path
 
 import pytest
 
-from roastloop import alerts, board, cli, config, controller, demo, gitops, leaks, phone, private, process, store, todo, verify
+from roastloop import alerts, attach, board, cli, config, controller, demo, gitops, leaks, phone, private, process, store, todo, verify
 from roastloop.store import RunError
 
 
@@ -140,6 +142,122 @@ def test_a_private_folder_must_leave_the_agents_a_place_to_work(lab, tmp_path):
     for bad, why in ((str(tmp_path), "own folder"), ("keys", "must start with")):
         with pytest.raises(config.ConfigError, match=why):
             private.paths(config.Project(name="x", repo="/r", private=[bad]))
+
+
+# ---- what may not be attached ----------------------------------------------------------------------------------
+@pytest.fixture
+def closed(lab, tmp_path, monkeypatch):
+    """A home folder with secrets in it, and a project that may not see them."""
+    monkeypatch.setenv("HOME", str(tmp_path / "me"))
+    for name in (".ssh/config", "Private/deep/notes.txt", "repo/README.md", "open/ok.txt", "open/.env", "open/server.pem", ".roastloop-x/alerts.json"):
+        path = tmp_path / "me" / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("nothing special")
+    return config.Project(name="x", repo=str(tmp_path / "me" / "repo"), private=["~/Private"])
+
+
+@pytest.mark.parametrize("name", ["~/.ssh/config", "~/Private/deep/notes.txt", "~/open/../Private/deep/notes.txt", "~/repo/README.md"])
+def test_a_file_in_a_private_folder_is_not_attached(closed, name):
+    with pytest.raises(RunError, match="no agent may read"):
+        attach.fetch([name], closed)
+
+
+def test_a_link_does_not_get_a_private_file_out(closed, tmp_path):
+    me = tmp_path / "me"
+    (me / "open" / "link.txt").symlink_to(me / "Private" / "deep" / "notes.txt")
+    (me / "open" / "folder").symlink_to(me / "Private")
+    (me / "Private" / "out.txt").symlink_to(me / "open" / "ok.txt")
+    for name in ("~/open/link.txt", "~/open/folder/deep/notes.txt", "~/Private/out.txt"):
+        with pytest.raises(RunError, match="no agent may read"):
+            attach.fetch([name], closed)
+    assert attach.fetch(["~/open/ok.txt"], closed)[0]["text"] == "nothing special\n"
+
+
+@pytest.mark.parametrize("name", ["~/open/.env", "~/open/server.pem"])
+def test_files_that_usually_hold_secrets_are_not_attached(closed, name):
+    with pytest.raises(RunError, match="usually holds secrets"):
+        attach.fetch([name], closed)
+
+
+def test_the_alert_token_and_the_phone_key_are_not_attached(closed):
+    for name in (alerts.FILE, phone.KEY_FILE):
+        store.write_private(store.home() / name, "x")
+        with pytest.raises(RunError, match="no agent may read"):
+            attach.fetch([str(store.home() / name)], closed)
+
+
+def test_a_folder_or_a_pipe_is_no_file(closed, tmp_path):
+    os.mkfifo(tmp_path / "me" / "open" / "pipe")
+    for name in ("~/open", "~/open/pipe"):
+        with pytest.raises(RunError, match="not a file|cannot be read"):
+            attach.fetch([name], closed)
+
+
+def test_a_secret_in_an_attachment_is_named_but_not_shown(closed, tmp_path):
+    secret = "ghp_" + "a1B2" * 9
+    (tmp_path / "me" / "open" / "ok.txt").write_text(f"one\nkey {secret}\n")
+    with pytest.raises(RunError, match="line 2 looks like it holds a GitHub token") as e:
+        attach.fetch(["~/open/ok.txt"], closed)
+    assert secret not in str(e.value)
+
+
+@pytest.mark.parametrize("address", ["http://docs.example/x", "file:///etc/hosts", "ftp://docs.example/x", "https://me:pw@docs.example/", "https://localhost/", "https://127.0.0.1/",
+                                     "https://[::1]/", "https://10.0.0.5/", "https://192.168.1.1/", "https://169.254.169.254/latest", "https://100.64.0.1/",
+                                     "https://[::ffff:127.0.0.1]/", "https://[64:ff9b::a00:1]/", "https://[fe80::1]/", "https://0.0.0.0/", "https:///x"])
+def test_addresses_that_are_never_fetched(closed, monkeypatch, address):
+    monkeypatch.setattr("socket.create_connection", lambda *a, **k: pytest.fail("it connected"))
+    with pytest.raises(RunError):
+        attach.fetch([address], closed)
+
+
+def test_a_name_that_leads_home_is_refused_and_the_checked_address_is_the_one_used(closed, monkeypatch):
+    for proxy in ("https_proxy", "HTTPS_PROXY"):
+        monkeypatch.delenv(proxy, raising=False)
+    leads = [["93.184.216.34", "10.0.0.5"]]                # one good and one bad: refused
+    monkeypatch.setattr("socket.getaddrinfo", lambda host, port, **k: [(0, 0, 0, "", (ip, port)) for ip in leads[0]])
+    used = []
+    monkeypatch.setattr("socket.create_connection", lambda to, *a, **k: used.append(to[0]) or (_ for _ in ()).throw(OSError("stop here")))
+    with pytest.raises(RunError, match="inside your own network"):
+        attach.fetch(["https://docs.example/x"], closed)
+    assert used == []
+    leads[0] = ["93.184.216.34"]
+    with pytest.raises(RunError, match="cannot be fetched"):
+        attach.fetch(["https://docs.example/x"], closed)
+    assert used == ["93.184.216.34"]
+
+
+def test_a_page_cannot_send_it_somewhere_it_may_not_go(closed, monkeypatch):
+    class Moves:
+        status = 302
+
+        def __init__(self, to):
+            self.to = to
+
+        def request(self, *a, **k):
+            pass
+
+        def getresponse(self):
+            return self
+
+        def getheader(self, name):
+            return self.to
+
+        def close(self):
+            pass
+    for to in ("http://docs.example/", "https://127.0.0.1/", "file:///etc/hosts", "https://a:b@docs.example/"):
+        asked = []
+        monkeypatch.setattr(attach, "_connect", lambda host, port: asked.append(host) or Moves(to))
+        with pytest.raises(RunError):
+            attach.fetch(["https://docs.example/x"], closed)
+        assert asked == ["docs.example"]
+
+
+def test_a_changed_copy_of_an_attachment_stops_the_run(lab, steps):
+    path = demo.project(lab.folder / "p", steps, {"stats.py": demo.CODE, "test_stats.py": demo.TEST})
+    text = {"source": "x.md", "name": "x.md", "text": "fees\n", "sha256": hashlib.sha256(b"fees\n").hexdigest()}
+    lab.run = controller.create_run(config.load(path), demo.BRIEF, [text])
+    (lab.run.folder / "attachments" / "1-x.md").write_text("other fees\n")
+    assert lab.go() == "failed" and "not what was attached" in lab.s["reason"] and lab.calls() == []
 
 
 # ---- secrets in a change ---------------------------------------------------------------------------------------

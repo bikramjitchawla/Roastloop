@@ -91,6 +91,8 @@ def text(run, ws) -> str:
         for c in f["changes"]:
             marks = [m for m, on in (("PROTECTED", c.path in f["protected"]), ("existing test edited", c.path in f["tests"])) if on]
             out.append(f"- `{c.path}`: {gitops_kind(c)}" + (f" ({', '.join(marks)})" if marks else ""))
+    if s.get("attached"):
+        out += ["", "## Reference material", "", *[f"- {a['source']} (copy: `{a['file']}`, sha256 {a['sha256'][:12]})" for a in s["attached"]]]
     if s["design"]:
         out += ["", "## Plan", "", f"- **Cause:** {s['design']['cause']}", f"- **Approach:** {s['design']['approach']}"]
         out += [f"- **Risk:** {r}" for r in s["design"]["risks"]]

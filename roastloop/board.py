@@ -72,6 +72,8 @@ def frames(run) -> list[dict]:
         kind, d = e["kind"], e["data"]
         if kind == "created":
             add(e, "You started the run", d.get("title", ""))
+        elif kind == "attached":
+            add(e, "You attached reference material", d["source"])
         elif kind == "sandbox_check" and not d["ok"]:
             add(e, "The sandbox check failed, so no agent was started", "; ".join(d["problems"]), mood="bad", who="")
         elif kind == "checks":

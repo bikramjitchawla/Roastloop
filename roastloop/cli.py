@@ -139,17 +139,24 @@ def cmd_start(a) -> int:
         brief = f"# {a.ask}\n\n## Done when\n\n" + "\n".join(f"- {d}" for d in a.done)
     else:
         raise RunError("say what you want: --brief FILE, or --ask \"...\" with at least one --done \"...\"")
-    return work(_begin(project, brief))
+    from . import attach
+    found = attach.fetch(a.attach or [], project)
+    for x in found:
+        print(f"- Attached {report.clean(x['source'])}, {len(x['text'].encode()):,} bytes, sha256 {x['sha256'][:12]}\n    It begins: {report.clean(x['begins'])}")
+        if x["thin"]:
+            print("- WARNING  That is very little for a web page. Many pages show their text only in a browser: if this is not what you meant, "
+                  "stop here with Ctrl+C, save the text as a file and attach that")
+    return work(_begin(project, brief, found))
 
 
-def _begin(project: Project, brief: str):
+def _begin(project: Project, brief: str, attached=()):
     if warning := _stop_warning():
         print(f"- WARNING  {warning}")
     if project.verify.isolation == "container":
         _need_image(project)
     if note := ship.before_start(project):
         print(f"- {note}")
-    run = controller.create_run(project, brief)
+    run = controller.create_run(project, brief, attached)
     print(f"- Run {run.state['id']}\n- Working on a private copy of {project.repo} at {run.state['base'][:8]}")
     return run
 
@@ -560,6 +567,7 @@ def parser() -> argparse.ArgumentParser:
     add("models", cmd_models, "Show or change which models a project uses", project, *models_for)
     add("start", cmd_start, "Start a run", project, repo, *models_for, (["--brief"], {"help": "a brief file, or its name in the project's briefs/"}),
         (["--ask"], {"help": "what you want, in one line"}), (["--done"], {"action": "append", "help": "a point that must be true at the end (repeat it)"}),
+        (["--attach"], {"action": "append", "help": "a text file or an https address, as reference material for both agents (repeat it)"}),
         (["--base"], {"help": "start from this local branch, for this run only. Nothing is then pushed, deployed or approved by itself"}))
     go_on = (["--resume"], {"action": "store_true", "help": "continue the run at once, if nothing else is left to decide"})
     many = (["number"], {"type": int, "nargs": "+", "help": "the numbers on the list"})
