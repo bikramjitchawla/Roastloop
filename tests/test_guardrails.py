@@ -1,9 +1,7 @@
 """What must not be possible."""
-import copy
 import fcntl
 import http.client
 import json
-import shutil
 import sys
 import threading
 import time
@@ -739,10 +737,6 @@ def test_every_round_stays_in_the_run_folder(lab):
 
 
 def test_a_commit_message_is_about_the_change_only(lab, steps):
-    steps["claude"][1]["answer"]["notes"] = steps["claude"][2]["answer"]["notes"] = "Same words twice."
-    lab.start(copy.deepcopy(steps))
-    assert lab.s["remarks"] == ["Same words twice."]
-    shutil.rmtree(lab.folder / "p")
     steps["claude"][2]["answer"] |= {"title": "Return 0.0 for every empty sequence.", "notes": "The owner may want None instead.",
                                      "summary": "I have no shell, so I could not run the tests. An empty tuple crashed as well. The tests were not run."}
     lab.start(steps)
@@ -767,3 +761,9 @@ def test_a_change_that_is_taken_back_completely_comes_to_you(lab, steps):
     steps["claude"][2]["write"] = {"stats.py": demo.CODE, "test_stats.py": demo.TEST}
     assert lab.start(steps) == "needs_you" and "took the whole change back" in lab.s["reason"]
     assert (lab.run.folder / "workspace" / "stats.py").read_text() == demo.FIRST         # the last round is still there
+
+
+def test_the_same_remark_after_every_round_is_kept_once(lab, steps):
+    steps["claude"][1]["answer"]["notes"] = steps["claude"][2]["answer"]["notes"] = "Same words twice."
+    lab.start(steps)
+    assert lab.s["remarks"] == ["Same words twice."]
