@@ -7,7 +7,7 @@ import json
 import tempfile
 from pathlib import Path
 
-from . import process
+from . import alerts, phone, process
 from .config import ConfigError, Project
 from .store import home
 
@@ -22,7 +22,8 @@ PROFILE = "ccloop"
 def paths(project: Project) -> list[str]:
     """Full paths, each once. A link counts as itself and as what it points to."""
     out = []
-    for name in (*ALWAYS, project.repo, *project.private):
+    own = [str(home().absolute() / name) for name in (alerts.FILE, phone.KEY_FILE)]
+    for name in (*ALWAYS, *own, project.repo, *project.private):
         path = Path(name).expanduser()
         if not path.is_absolute():
             raise ConfigError(f"private: {name!r} must start with / or ~")

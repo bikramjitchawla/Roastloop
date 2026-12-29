@@ -1,4 +1,5 @@
 """What must not be possible."""
+import http.client
 import json
 import sys
 import threading
@@ -7,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from ccloop import cli, config, controller, demo, gitops, leaks, private, process, store, verify
+from ccloop import alerts, board, cli, config, controller, demo, gitops, leaks, phone, private, process, store, verify
 from ccloop.store import RunError
 
 
@@ -386,3 +387,50 @@ def test_init_makes_a_project_that_loads(lab, steps, capsys):
 def test_the_reason_for_a_failure_is_shown(lab, steps):
     steps["codex"] = [{"error": "You have hit your usage limit"}] * 2
     assert lab.start(steps) == "failed" and "usage limit" in lab.s["reason"]
+
+
+# ---- your phone ------------------------------------------------------------------------------------------------
+def test_only_your_own_devices_with_the_key_get_in(lab, steps):
+    lab.start(steps)
+    s, me = board.server(0), "me@example.com"
+    port = s.server_address[1]
+    host = f"mac.tail1.ts.net:{port}"
+    s.doors[host] = ("phone-key", me)
+    threading.Thread(target=s.serve_forever, daemon=True).start()
+
+    def ask(path="/api/runs", **headers):
+        c = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
+        c.request("GET", path, headers={"Host": host, **{k.replace("_", "-"): v for k, v in headers.items()}})
+        r = c.getresponse()
+        return r.status, r.read().decode()
+    try:
+        assert ask(X_Board_Key="phone-key", Tailscale_User_Login=me)[0] == 200
+        for wrong in ({"X_Board_Key": "phone-key"}, {"X_Board_Key": "phone-key", "Tailscale_User_Login": "other@example.com"},
+                      {"X_Board_Key": "phone-key", "Tailscale_Funnel_Request": "?1"}, {"Tailscale_User_Login": me},
+                      {"X_Board_Key": s.key, "Tailscale_User_Login": me},
+                      {"X_Board_Key": "phone-key", "Tailscale_User_Login": me, "Host": f"127.0.0.1:{port}"},
+                      {"X_Board_Key": "phone-key", "Tailscale_User_Login": me, "Host": f"evil.example:{port}"}):
+            status, text = ask(**wrong)
+            assert status == 403 and lab.s["title"] not in text, wrong
+        assert ask("/", Tailscale_User_Login="other@example.com")[0] == 403
+    finally:
+        s.shutdown()
+        s.server_close()
+
+
+def test_an_agent_cannot_open_the_board_to_a_phone_or_set_up_alerts(lab, monkeypatch, person, capsys):
+    person()
+    monkeypatch.setenv("CLAUDECODE", "1")
+    for command in (["board", "--phone"], ["alerts"]):
+        assert cli.main(command) == 2 and "for you to do yourself" in capsys.readouterr().err
+
+
+def test_no_agent_may_read_the_phone_key_or_the_alert_token(lab, steps):
+    lab.start(steps)
+    for name in (phone.KEY_FILE, alerts.FILE):
+        path = str(store.home() / name)
+        assert path in private.paths(config.Project(name="x", repo="/r"))
+        for call in lab.calls("claude"):
+            assert any(f"Read(/{path})" in a for a in call["argv"])
+        for call in lab.calls("codex"):
+            assert any(f'"{path}" = "deny"' in a for a in call["argv"])

@@ -54,6 +54,8 @@ ccloop start myapp --brief example     # a file in the project's briefs/ folder
 | `ccloop models <project>` | Show or change the models |
 | `ccloop eval` | Measure how well Codex reviews |
 | `ccloop board` | Watch the work in your browser |
+| `ccloop board --phone` | The same on your phone |
+| `ccloop alerts` | A message on your phone when a run is done or needs you |
 | `ccloop diff <run>` | The change |
 | `ccloop approve <run>` / `reject <run>` | Your decision |
 | `ccloop ship <run>` | Push and deploy an approved run, or continue that |
@@ -162,13 +164,54 @@ ccloop board --demo    # a sample run, free and offline
 - **Replay** plays a run again from the start. Below it: what happened, what the agents said to each other, the change, the plan and the limits used.
 - **When it is your turn,** a sheet shows the checks, the files and what to look out for. When the agents disagree, you see both sides next to each other.
 - **It only shows.** It answers this computer only, needs the key in the address it prints, and has nothing that changes a run. You decide in the terminal.
+- **On your phone** it works too, if you ask for it: see below.
+
+## From your phone
+
+The work stays on your computer, which has to be awake and online. On a Mac, `caffeinate -i` in front of a command stops it from dozing off, but not when you close the lid.
+
+### Get a message when it needs you
+
+```bash
+ccloop alerts          # asks: ntfy or telegram? Then it sends a test message
+ccloop alerts --off
+```
+
+- **You get one** when a run is ready, needs a decision, has failed, or was pushed or deployed.
+- **What is sent:** the project's name, the title you gave the run, one fixed sentence, and the run's id. No code, no file names, nothing an agent wrote.
+- **It passes through ntfy's or Telegram's servers.** With ntfy, the topic name is the password. Leave anything private out of the titles.
+
+### Watch the board
+
+1. Install [Tailscale](https://tailscale.com/download) on the computer and the phone, and sign in to the same account on both.
+2. Run `ccloop board --phone` and scan the code. The first time, Tailscale may ask you to switch on HTTPS and gives you an address for that.
+3. Bookmark the page. It works again whenever `ccloop board --phone` is running.
+
+- **Nothing is opened to the internet.** Tailscale connects your own devices. The board still listens on this computer only.
+- **Two locks:** Tailscale must say that the device is signed in as you, and the page must know the key from the code.
+- **Lost your phone?** Remove it in Tailscale, and run `ccloop board --phone --new-key`.
+- With HTTPS on, your computer's Tailscale name appears in a public list of certificates. Rename it first if the name says too much.
+
+### Start runs and ask questions
+
+[Claude Code's Remote Control](https://code.claude.com/docs/en/remote-control) lets you use a Claude session on your computer from the Claude app. It needs a paid Claude plan.
+
+```bash
+cd ~/claude-codex-loop && caffeinate -i claude remote-control --name ccloop
+```
+
+Then ask it, for example: *Run this in the background and tell me when it needs me: `source .venv/bin/activate && ccloop start myapp --ask "..." --done "..."`*
+
+### Approve
+
+No agent can approve for you, and the board cannot either. Use an SSH app on the phone to open a real terminal on the computer (through Tailscale, with Remote Login switched on in the Mac's settings), then `ccloop approve <run>`. That app opens your whole computer, so lock it with your fingerprint or face.
 
 ## What the script enforces
 
 - **Your checkout is only read.** Agents work in a private copy without any `.git`.
 - **Claude has no shell.** It can read, search and, in the build step, edit files in that copy.
 - **Codex is in its read-only sandbox,** without web search.
-- **Neither agent can read your private folders:** your own checkout, `~/.ssh`, `~/.aws`, `~/.claude` and the like (the full list is `ALWAYS` in `ccloop/private.py`), plus what you list under `private`. For Codex the operating system refuses it, whatever program tries.
+- **Neither agent can read your private folders:** your own checkout, `~/.ssh`, `~/.aws`, `~/.claude` and the like (the full list is `ALWAYS` in `ccloop/private.py`), ccloop's own phone key and alert token, plus what you list under `private`. For Codex the operating system refuses it, whatever program tries.
 - **That is tried before any agent starts,** at every start and resume, by asking your own Codex to read a private file. If the read works, nothing starts.
 - **A change that adds a password, key or token is thrown away** and waits for you. The report names the file, line and kind, never the value.
 - **Neither agent loads your MCP servers, hooks or personal settings,** so no broker or cloud tools.
@@ -188,6 +231,7 @@ ccloop board --demo    # a sample run, free and offline
 - **The secret check knows common formats only.** It misses others, and it does not look at what was in the project before the change.
 - **The terminal check is a speed bump.** A program running as you could imitate a person. Branch protection on GitHub is the stronger gate (for a private repository it needs a paid GitHub plan).
 - **The log shows tampering, it does not prevent it.** Whoever can rewrite the whole run folder can rebuild it.
+- **Whoever holds your unlocked phone can read the board** while `ccloop board --phone` is running: titles, plans and changes. They cannot decide anything with it.
 - **`isolation = "none"` runs agent-written code as you.** Use it only for the demo.
 - **Claude's dollar figure is Claude Code's own estimate.** Codex reports tokens only.
 - **A squash merge makes a new commit,** which `ccloop check` will not recognise. Use a merge commit, and check the approved commit itself.
@@ -202,6 +246,7 @@ ccloop board --demo    # a sample run, free and offline
 - `ccloop/roles/`: what each role is told
 - `ccloop/controller.py`: the referee
 - `ccloop/board.py`, `ccloop/board_page/`: the board
+- `ccloop/phone.py`, `ccloop/alerts.py`: the way in for your phone, and the messages to it
 
 ## Shared instructions
 
@@ -213,6 +258,7 @@ ccloop board --demo    # a sample run, free and offline
 2. Lessons that carry over between runs, each with proof and approved by you
 3. An MCP server to start runs and read results (never to approve)
 4. Scheduled scans for bugs, tests and docs
+5. Approving from the phone's board, with a fingerprint
 
 ## Development
 
