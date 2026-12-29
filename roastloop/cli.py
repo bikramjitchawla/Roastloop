@@ -111,6 +111,11 @@ def cmd_models(a) -> int:
     return 0
 
 
+def _stop_warning() -> str:
+    names = store.missed_stops()
+    return f"{', '.join(map(report.clean, names))} in {store.home()} stops nothing: the name must be exactly STOP. To stop every run: roastloop stop --all" if names else ""
+
+
 def cmd_start(a) -> int:
     project = models.apply(load(project_file(a.project), a.repo), _wanted_models(a))
     if a.brief:
@@ -128,6 +133,8 @@ def cmd_start(a) -> int:
 
 
 def _begin(project: Project, brief: str):
+    if warning := _stop_warning():
+        print(f"- WARNING  {warning}")
     if project.verify.isolation == "container":
         _need_image(project)
     if note := ship.before_start(project):
@@ -213,6 +220,8 @@ def cmd_work(a) -> int:
 
 def cmd_resume(a) -> int:
     run = store.find(a.run)
+    if warning := _stop_warning():
+        print(f"- WARNING  {warning}")
     (run.folder / "STOP").unlink(missing_ok=True)
     if run.state["status"] == "needs_you":
         show(run)
@@ -226,6 +235,10 @@ def cmd_status(a) -> int:
         return 0
     found = store.runs()
     for r in found:
+        s = r.state
+        if r.paused():
+            print(f"- {s['id']}  [{s['project']['name']}]  paused, continue with: roastloop resume {s['id']}")
+            continue
         s = r.state
         print(f"- {s['id']}  [{s['project']['name']}]  {s['status'].replace('_', ' ')}"
               + (f": {report.clean(s['reason'])}" if s["reason"] else f" ({s['stage'].replace('_', ' ')})"))
@@ -241,6 +254,14 @@ def cmd_diff(a) -> int:
 
 
 def cmd_stop(a) -> int:
+    if bool(a.run) == a.all:
+        raise RunError("name one run, or use --all for every run")
+    if a.all:
+        path = store.home() / "STOP"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.touch()
+        print(f"- Every run stops within a second or two, and none can start.\n- To allow runs again: rm {shlex.quote(str(path))}\n- Then continue each one with `roastloop resume <run>`")
+        return 0
     run = store.find(a.run)
     (run.folder / "STOP").touch()
     print("- It stops within a second or two. `roastloop resume` continues it.")
@@ -382,6 +403,10 @@ def cmd_doctor(a) -> int:
         print(f"- {'OK     ' if good else 'PROBLEM'}  {text}")
 
     print("\n".join(f"- {x}" for x in models.describe(project)))
+    if warning := _stop_warning():
+        line(False, warning)
+    if (store.home() / "STOP").exists():
+        line(False, f"every run is stopped, because {store.home() / 'STOP'} is there: delete it to allow runs again")
     for name, cmd in (("Claude Code", project.claude.command), ("Codex", project.codex.command), ("git", ["git"])):
         try:
             p = subprocess.run([*cmd, "--version"], capture_output=True, text=True, timeout=30, env=process.clean_env())
@@ -530,7 +555,8 @@ def parser() -> argparse.ArgumentParser:
     add("alerts", cmd_alerts, "Get a message on your phone when a run is done or needs you",
         (["--test"], {"action": "store_true", "help": "send a test message"}), (["--off"], {"action": "store_true", "help": "stop them, and forget the token"}))
     add("diff", cmd_diff, "Show the change", run)
-    add("stop", cmd_stop, "Stop a run safely", run)
+    add("stop", cmd_stop, "Stop a run safely, or all of them", (["run"], {"nargs": "?", "help": "run id, or the start of one"}),
+        (["--all"], {"action": "store_true", "help": "stop every run, and let none start until you delete the STOP file"}))
     add("resume", cmd_resume, "Continue after a stop, a crash, a failure or your decision", run)
     add("answer", cmd_answer, "Answer a question or give guidance", run, (["text"], {}))
     add("rule", cmd_rule, "Settle a finding the agents disagree on", run, (["finding"], {}),

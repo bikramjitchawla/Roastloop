@@ -53,14 +53,14 @@ def next_steps(run) -> list[str]:
                 "rounds": [f"Give guidance and one more try: `roastloop answer {i} \"...\"`",
                            f"Or settle a finding: `roastloop rule {i} <finding> drop --note \"...\"`"],
                 }.get(s["reason_code"], [f"Give guidance and one more try: `roastloop answer {i} \"...\"`"]) + [f"Then: `roastloop resume {i}`"]
-    if s["status"] in ("stopped", "failed", "running"):
+    if s["status"] in ("stopped", "failed") or run.paused():
         return [f"Continue where it left off: `roastloop resume {i}`"]
     return []
 
 
 def text(run, ws) -> str:
     s, f = run.state, flags(run, ws)
-    out = [f"# {s['title']}", "", f"- **Run:** {s['id']}", f"- **Status:** {s['status'].replace('_', ' ')}" + (f" ({s['reason']})" if s["reason"] else ""),
+    out = [f"# {s['title']}", "", f"- **Run:** {s['id']}", f"- **Status:** {'paused, nobody is working on it' if run.paused() else s['status'].replace('_', ' ')}" + (f" ({s['reason']})" if s["reason"] else ""),
            f"- **Commit:** {s['head']}" + (" (no change yet)" if s["head"] == s["base"] else ""), f"- **Based on:** {s['base']}"]
     if s["head"] != s["base"]:
         good = lambda key: "yes, this commit" if s[key] == s["head"] else "not this commit"

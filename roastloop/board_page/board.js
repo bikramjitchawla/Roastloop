@@ -184,7 +184,7 @@ function showScene(f, working) {
 let lists = [], runs = [], run = null, chosen = '', moment = -1, tab = 'findings', change = null, playing = 0
 const clock = (iso) => new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
 const ago = (s) => (s < 60 ? 'less than a minute' : s < 7200 ? `${Math.floor(s / 60)} minute${s < 120 ? '' : 's'}` : `${Math.floor(s / 3600)} hours`)
-const WORDS = { running: ['Working', ''], ready: ['Ready for you', 'you'], needs_you: ['Needs you', 'you'], approved: ['Approved', 'done'], rejected: ['Turned down', ''], stopped: ['Stopped', ''], failed: ['Failed', 'bad'] }
+const WORDS = { running: ['Working', ''], paused: ['Paused', 'you'], ready: ['Ready for you', 'you'], needs_you: ['Needs you', 'you'], approved: ['Approved', 'done'], rejected: ['Turned down', ''], stopped: ['Stopped', ''], failed: ['Failed', 'bad'] }
 
 /** Draw a list again without taking the keyboard focus or the reading position away from the person using it. */
 function redraw(box, ...content) {
