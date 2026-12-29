@@ -1,7 +1,7 @@
 'use strict'
 // Draws what /api/run says. It only ever reads. Text from the agents goes in as text, never as HTML.
 const KEY = location.hash.slice(1)
-const PHONE = !['127.0.0.1', 'localhost'].includes(location.hostname)       // opened through `ccloop board --phone`
+const PHONE = !['127.0.0.1', 'localhost'].includes(location.hostname)       // opened through `roastloop board --phone`
 const TERMINAL = PHONE ? 'a terminal on your computer' : 'a normal terminal'
 const $ = (id) => document.getElementById(id)
 const calm = matchMedia('(prefers-reduced-motion: reduce)')
@@ -181,7 +181,7 @@ function showScene(f, working) {
 }
 
 // ---- the page round it ----------------------------------------------------------------------------------------
-let runs = [], run = null, chosen = '', moment = -1, tab = 'findings', change = null, playing = 0
+let lists = [], runs = [], run = null, chosen = '', moment = -1, tab = 'findings', change = null, playing = 0
 const clock = (iso) => new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
 const ago = (s) => (s < 60 ? 'less than a minute' : s < 7200 ? `${Math.floor(s / 60)} minute${s < 120 ? '' : 's'}` : `${Math.floor(s / 3600)} hours`)
 const WORDS = { running: ['Working', ''], ready: ['Ready for you', 'you'], needs_you: ['Needs you', 'you'], approved: ['Approved', 'done'], rejected: ['Turned down', ''], stopped: ['Stopped', ''], failed: ['Failed', 'bad'] }
@@ -203,6 +203,35 @@ function showRuns() {
     return make('button', { class: 'run', type: 'button', 'data-key': r.id, 'aria-current': String(r.id === chosen), onclick: () => choose(r.id) },
       make('b', {}, r.title), make('span', { class: mood }, word), make('span', {}, ` in ${r.project}`), mini)
   }))
+}
+
+// ---- the to-do lists --------------------------------------------------------------------------------------------
+const LISTS = 'lists'
+const GROUPS = [['doing', 'Being worked on'], ['todo', 'To do, in this order'], ['idea', 'Ideas: pick what you want done'], ['done', 'Done lately']]
+let listsKey = ''
+function showLists() {
+  const n = lists.reduce((sum, l) => sum + l.items.filter((i) => i.state === 'idea').length, 0), open = lists.reduce((sum, l) => sum + l.items.filter((i) => ['todo', 'doing'].includes(i.state)).length, 0)
+  const key = JSON.stringify([lists, chosen === LISTS])
+  if (key === listsKey) return
+  listsKey = key
+  redraw($('list-link'), ...(lists.length ? [make('button', { class: 'run', type: 'button', 'data-key': LISTS, 'aria-current': String(chosen === LISTS), onclick: () => choose(LISTS) },
+    make('b', {}, 'To-do list'), n > 0 && make('span', { class: 'you' }, `${n} idea${n === 1 ? '' : 's'} to pick from`), make('span', {}, `${n ? ', ' : ''}${open} to do`))] : []))
+  if (chosen !== LISTS) return
+  redraw($('lists'), make('h1', {}, n ? 'Pick what gets done next' : open ? 'Your to-do list' : 'Nothing left to do'),
+    make('p', { class: 'quiet' }, n ? `Copy the command into ${TERMINAL}, or tell Claude which number you want.` : ''),
+    ...lists.flatMap((l) => [make('h2', {}, l.project), ...GROUPS.flatMap(([state, title]) => {
+      const items = l.items.filter((i) => i.state === state)
+      return items.length ? [make('h3', {}, title), ...items.map((i) => showTask(l.project, i))] : []
+    })]))
+}
+function showTask(project, i) {
+  const facts = [i.kind, i.size && `about ${i.size} lines`, i.risk && `${i.risk} risk`, i.state === 'done' && i.note].filter(Boolean).join(', ')
+  return make('article', { class: 'task' }, make('span', { class: 'number' }, String(i.id)), make('div', {}, make('h4', {}, i.title),
+    (facts || i.protected) && make('p', { class: 'facts' }, facts, i.protected && facts && ', ', i.protected && make('b', {}, 'protected file')),
+    i.state !== 'done' && i.why && make('p', {}, `${i.why} `, make('code', {}, `${i.file}:${i.line}`)),
+    i.state !== 'done' && make('p', { class: 'facts' }, 'Done when'), i.state !== 'done' && make('ul', { 'aria-label': 'Done when' }, ...i.done.map((d) => make('li', {}, d))),
+    i.state === 'idea' && copy(`roastloop pick ${project} ${i.id}`, 'Copy: do this'), i.state === 'idea' && copy(`roastloop skip ${project} ${i.id}`, 'Copy: not this'),
+    i.run && runs.some((r) => r.id === i.run) && make('button', { class: 'open', type: 'button', 'data-key': i.run, onclick: () => choose(i.run) }, 'Watch the run')))
 }
 
 function show() {
@@ -297,7 +326,7 @@ function showChoices() {
     make('div', { class: 'sides' },
       make('div', { class: 'side Codex' }, make('b', {}, 'Codex says it must be fixed'), make('p', {}, c.codex), copy(c.fix, 'Copy: side with Codex')),
       make('div', { class: 'side Claude' }, make('b', {}, 'Claude says it is fine'), make('p', {}, c.claude), copy(c.drop, 'Copy: side with Claude')))]),
-  make('p', { class: 'quiet' }, `Paste your choice in ${TERMINAL}, then continue with `, make('code', {}, `ccloop resume ${run.id}`)))
+  make('p', { class: 'quiet' }, `Paste your choice in ${TERMINAL}, then continue with `, make('code', {}, `roastloop resume ${run.id}`)))
 }
 
 const said = (by, text) => make('div', { class: `said ${by}` }, make('b', {}, by), text)
@@ -314,7 +343,7 @@ const PANELS = {
       const file = /^diff --git a\/.* b\/(.*)$/.exec(l)
       return make('span', { class: file ? 'filename' : l[0] === '+' ? 'plus' : l[0] === '-' ? 'minus' : l.startsWith('@@') ? 'hunk' : '' }, file ? file[1] : l || ' ')
     })
-    return [make('pre', {}, ...lines), change.cut && make('p', { class: 'quiet' }, 'This is only the first part. Use ccloop diff for all of it.')].filter(Boolean)
+    return [make('pre', {}, ...lines), change.cut && make('p', { class: 'quiet' }, 'This is only the first part. Use roastloop diff for all of it.')].filter(Boolean)
   },
   plan: () => {
     const rows = Object.entries(run.plan).filter(([, v]) => v.length)
@@ -358,7 +387,7 @@ document.querySelector('[role=tablist]').onkeydown = (e) => {
   if (step) { tab = TABS[(TABS.indexOf(tab) + step + TABS.length) % TABS.length]; showPanel(); $(`tab-${tab}`).focus() }
 }
 
-const message = (title, ...lines) => { $('main').hidden = true; $('empty').hidden = false; $('empty').replaceChildren(make('h1', {}, title), ...lines.map((l) => make('p', {}, l))) }
+const message = (title, ...lines) => { $('main').hidden = $('lists').hidden = true; $('empty').hidden = false; $('empty').replaceChildren(make('h1', {}, title), ...lines.map((l) => make('p', {}, l))) }
 function choose(id) { if (id === chosen) return; stopPlaying(); chosen = id; moment = -1; place = null; before = null; told = -1; run = null; change = null; seen = ''; update() }
 
 let told = -1, seen = '', seenRuns = '', busy = false
@@ -366,22 +395,30 @@ async function update() {
   if (busy) return
   busy = true
   try {
-    runs = await get('/api/runs')
-    if (!runs.length) message('No runs yet', 'Start one in a terminal and it appears here:', make('code', {}, 'ccloop start <project> --ask "..." --done "..."'))
+    ;[runs, lists] = await Promise.all([get('/api/runs'), get('/api/lists')])
+    if (chosen === LISTS && !lists.length) chosen = ''
+    if (!runs.length && lists.length) chosen = LISTS
+    showLists()
+    if (chosen === LISTS) {
+      document.title = 'To-do list'
+      $('lists').hidden = false; $('main').hidden = $('empty').hidden = true
+      const list = JSON.stringify([runs, chosen])
+      if (list !== seenRuns) { seenRuns = list; showRuns() }
+    } else if (!runs.length) message('No runs yet', 'Start one in a terminal and it appears here:', make('code', {}, 'roastloop start <project> --ask "..." --done "..."'), 'Or let it look for work first:', make('code', {}, 'roastloop suggest <project>'))
     else {
       if (!runs.some((r) => r.id === chosen)) { chosen = runs[0].id; moment = -1; place = before = null; told = -1; change = null }
       const wanted = chosen, got = await get(`/api/run?id=${encodeURIComponent(wanted)}`)
       if (wanted === chosen) {
         run = got
-        $('main').hidden = false; $('empty').hidden = true
+        $('main').hidden = false; $('empty').hidden = $('lists').hidden = true
         const now = JSON.stringify(got), list = JSON.stringify([runs, chosen])
         if (list !== seenRuns) { seenRuns = list; showRuns() }
         if (now !== seen) { seen = now; showStory(); showSheet(); showChoices(); showPanel(); show() }
       }
     }
   } catch (e) {
-    seen = seenRuns = ''
-    message('The board has lost its connection', e instanceof TypeError ? (PHONE ? 'Check that Tailscale is on here, and that ccloop board --phone is running on your computer. This page then goes on by itself.' : 'Start it again with ccloop board, then open the address it prints.') : e.message)
+    seen = seenRuns = listsKey = ''
+    message('The board has lost its connection', e instanceof TypeError ? (PHONE ? 'Check that Tailscale is on here, and that roastloop board --phone is running on your computer. This page then goes on by itself.' : 'Start it again with roastloop board, then open the address it prints.') : e.message)
   } finally { busy = false }
 }
 drawScene()

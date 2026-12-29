@@ -43,32 +43,40 @@ def check_brief(text: str) -> str:
     return title[:100]
 
 
+def _own_context(project: Project) -> list[str]:
+    out = []
+    for name in project.context:
+        path = Path(project.folder) / name
+        if not path.is_file():
+            raise RunError(f"context file not found: {path}")
+        out.append(f"### {name}\n\n{path.read_text(encoding='utf-8').strip()}")
+    return out
+
+
+def shared_context(project: Project, ws: Workspace, commit: str) -> list[str]:
+    """What both agents are told about the project: your files, and the ones in the repository as they are in `commit`."""
+    found = [(name, ws.show(commit, name)) for name in project.repo_context]
+    return _own_context(project) + [f"### {name} (from the repository)\n\n{text.strip()}" for name, text in found if text]
+
+
 def create_run(project: Project, brief: str) -> Run:
     title = check_brief(brief)
     if not Path(project.repo).is_dir():
         raise RunError(f"no folder at {project.repo}: set `repo` in the project file, or pass --repo")
     full, commit = gitops.resolve(project.repo, project.base)
-    shared = []
-    for name in project.context:
-        path = Path(project.folder) / name
-        if not path.is_file():
-            raise RunError(f"context file not found: {path}")
-        shared.append(f"### {name}\n\n{path.read_text(encoding='utf-8').strip()}")
+    _own_context(project)               # a missing file is said before there is a run
     run_id = f"{datetime.now():%Y%m%d-%H%M%S}-{slug(title)}-{secrets.token_hex(2)}"
     run = Run.create(home() / "runs" / project.name / run_id, {
         "id": run_id, "title": title, "created": now(), "author": gitops.owner(project.repo), "project": project.to_dict(),
         "status": "running", "stage": "baseline", "reason": "", "reason_code": "",
-        "base": commit, "head": commit, "branch": f"ccloop/{run_id}",
+        "base": commit, "head": commit, "branch": f"roastloop/{run_id}",
         "verified": None, "reviewed": None, "steps": 0, "calls": 0, "usd": 0.0, "tokens": 0,
         "design_rounds": 0, "fix_rounds": 0, "design": None, "summary": "", "findings": [], "notes": [],
         "test_log": "", "approval": None})
     run.event("created", title=title, base=commit, repo=project.repo)
     with run.lock():
         ws = Workspace.create(run.folder, run.state["branch"], project.repo, full, commit)
-        for name in project.repo_context:
-            text = ws.show(commit, name)
-            if text:
-                shared.append(f"### {name} (from the repository)\n\n{text.strip()}")
+        shared = shared_context(project, ws, commit)
         for name, text in (("brief.md", brief.strip()), ("context.md", "\n\n".join(shared) or "(none)")):
             (run.folder / name).write_text(text + "\n", encoding="utf-8")
             run.record_file(run.folder / name)
@@ -98,7 +106,7 @@ class Controller:
             if self.run.repair_log():
                 self.run.event("recovered", note="the last log line was cut short by a crash and was dropped")
             if self.run.stop_requested():
-                raise RunError("a STOP file is in place: remove it first (`ccloop resume` removes this run's own)")
+                raise RunError("a STOP file is in place: remove it first (`roastloop resume` removes this run's own)")
             self._recover_commit()
             self.s.update(status="running", reason="", reason_code="")
             self.run.save()
@@ -192,9 +200,10 @@ class Controller:
         if commit:
             self.s.update(head=commit, summary=value["summary"], test_log="")
         self._go("verify")
+        most = self.project.limits.diff_lines           # 0: the owner does not want to be asked because of the size
         size = sum(max(c.lines, 0) for c in self.ws.changes(self.s["base"], self.s["head"]))
-        if commit and size > self.project.limits.diff_lines:
-            raise Pause("needs_you", f"the change is {size} lines, above the limit of {self.project.limits.diff_lines}", "size")
+        if commit and most and size > most:
+            raise Pause("needs_you", f"the change is {size} lines, above the limit of {most}", "size")
 
     def _verify(self) -> None:
         if self.s["verified"] == self.s["head"]:        # only disputes, no new commit: nothing new to test
@@ -272,7 +281,7 @@ class Controller:
             self.run.event("secret_refused", problems=found)
             raise Pause("needs_you", "the change seems to add a secret, so it was thrown away: " + "; ".join(found[:10]), "secret")
         title = ("Fix: " if fixing else "") + self.s["title"]
-        commit = self.ws.commit(f"{title}\n\n{summary}\n\nccloop run {self.s['id']}",
+        commit = self.ws.commit(f"{title}\n\n{summary}\n\nroastloop run {self.s['id']}",
                                 self.s.get("author") or gitops.owner(self.project.repo))
         step = self.run.folder / "steps" / f"{self.s['steps']:02d}-{'fix' if fixing else 'build'}" / "change.diff"
         step.write_text(self.ws.diff(self.s["head"], commit), encoding="utf-8")
@@ -420,9 +429,9 @@ def answer(run: Run, text: str) -> None:
         run.reload()
         _needs_you(run)
         if run.state["reason_code"] == "disagree":
-            raise RunError("settle the disagreement with `ccloop rule` first")
+            raise RunError("settle the disagreement with `roastloop rule` first")
         if run.state["reason_code"] in ("calls", "budget"):
-            raise RunError("this run needs a higher limit: use `ccloop extend`")
+            raise RunError("this run needs a higher limit: use `roastloop extend`")
         run.state["notes"].append(text)
         run.event("owner_note", text=text)
         if run.state["reason_code"] == "questions":
@@ -440,7 +449,8 @@ def extend(run: Run, rounds: int, calls: int, usd: float, lines: int) -> None:
         for key, more in (("fix_rounds", rounds), ("design_rounds", rounds), ("agent_calls", calls), ("claude_usd_total", usd), ("diff_lines", lines)):
             if more < 0:
                 raise RunError("a limit can only be raised here")
-            limits[key] += more
+            if key != "diff_lines" or limits[key]:      # no limit stays no limit
+                limits[key] += more
         Project.from_dict(run.state["project"]).check()
         run.event("limits_raised", rounds=rounds, calls=calls, usd=usd, lines=lines)
         if run.state["reason_code"] not in ("disagree", "questions"):

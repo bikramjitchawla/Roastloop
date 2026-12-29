@@ -3,7 +3,7 @@ import tomllib
 
 import pytest
 
-from ccloop import cli, config, demo, models
+from roastloop import cli, config, demo, models
 
 
 @pytest.fixture

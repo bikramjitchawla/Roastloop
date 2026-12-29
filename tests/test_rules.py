@@ -1,8 +1,8 @@
 """Which changes pass without you, and which never do."""
 import pytest
 
-from ccloop import cli, config, controller, demo, rules, store
-from ccloop.demo import finding
+from roastloop import cli, config, controller, demo, rules, store
+from roastloop.demo import finding
 
 from test_ship import ready, tip        # noqa: F401  (ready is a fixture)
 
@@ -16,7 +16,7 @@ def small(steps):
 
 
 def finish(lab):
-    """What `ccloop start` does once the run has ended."""
+    """What `roastloop start` does once the run has ended."""
     return cli.work(lab.run)
 
 

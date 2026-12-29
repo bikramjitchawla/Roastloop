@@ -1,4 +1,4 @@
-"""`ccloop board --phone`: the same board on your own phone, through Tailscale. It still only shows.
+"""`roastloop board --phone`: the same board on your own phone, through Tailscale. It still only shows.
 
 The board goes on listening on this computer only. Tailscale runs on the computer and on the phone, and brings the
 phone's requests here over an encrypted connection. Nothing is opened on your router or on the internet. A request
@@ -21,7 +21,7 @@ from . import process, store
 from .store import RunError
 
 MAC_APP = "/Applications/Tailscale.app/Contents/MacOS/Tailscale"
-KEY_FILE = "phone-key"          # in ccloop's own folder; no agent may read it (see private.py)
+KEY_FILE = "phone-key"          # in roastloop's own folder; no agent may read it (see private.py)
 WHO = "Tailscale-User-Login"
 
 

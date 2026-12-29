@@ -28,8 +28,8 @@ def flags(run, ws) -> dict:
 def next_steps(run) -> list[str]:
     s, i = run.state, run.state["id"]
     if s["status"] == "ready":
-        return [f"Read the change: `ccloop diff {i}`", f"Approve this exact commit: `ccloop approve {i}`",
-                f"Or turn it down: `ccloop reject {i} --why \"...\"`"]
+        return [f"Read the change: `roastloop diff {i}`", f"Approve this exact commit: `roastloop approve {i}`",
+                f"Or turn it down: `roastloop reject {i} --why \"...\"`"]
     if s["status"] == "approved":
         repo, branch = s["project"]["repo"], s["branch"]
         if s["project"].get("ship", {}).get("push"):
@@ -38,23 +38,23 @@ def next_steps(run) -> list[str]:
             out = [f"Pushed: {done['pushed'][:8]}"] if done.get("pushed") else []
             out += [f"Deployed: {done['deployed'][:8]}"] if done.get("deployed") else []
             out += [f"Not finished: {done['problem']}"] if done.get("problem") else []
-            return out if done.get("pushed") and (done.get("deployed") or not want) else [*out, f"Push and deploy it: `ccloop ship {i}`" if want else f"Push it: `ccloop ship {i}`"]
+            return out if done.get("pushed") and (done.get("deployed") or not want) else [*out, f"Push and deploy it: `roastloop ship {i}`" if want else f"Push it: `roastloop ship {i}`"]
         return [f"Bring it into your checkout: `git -C \"{repo}\" fetch \"{run.folder / 'repo.git'}\" {branch}:{branch}`",
                 f"Open a pull request from it: `git -C \"{repo}\" push -u origin {branch}`",
-                f"Before you deploy, confirm the commit: `ccloop check {i} --commit <commit>`",
+                f"Before you deploy, confirm the commit: `roastloop check {i} --commit <commit>`",
                 "Nothing was merged or deployed."]
     if s["status"] == "needs_you":
-        return {"questions": [f"Answer: `ccloop answer {i} \"...\"`"],
-                "disagree": [f"Side with Codex: `ccloop rule {i} <finding> fix --note \"...\"`",
-                             f"Side with Claude: `ccloop rule {i} <finding> drop --note \"...\"`"],
-                "calls": [f"Allow more: `ccloop extend {i} --calls 6`"],
-                "budget": [f"Allow more: `ccloop extend {i} --usd 5`"],
-                "size": [f"Accept the size: `ccloop extend {i} --lines 300`"],
-                "rounds": [f"Give guidance and one more try: `ccloop answer {i} \"...\"`",
-                           f"Or settle a finding: `ccloop rule {i} <finding> drop --note \"...\"`"],
-                }.get(s["reason_code"], [f"Give guidance and one more try: `ccloop answer {i} \"...\"`"]) + [f"Then: `ccloop resume {i}`"]
+        return {"questions": [f"Answer: `roastloop answer {i} \"...\"`"],
+                "disagree": [f"Side with Codex: `roastloop rule {i} <finding> fix --note \"...\"`",
+                             f"Side with Claude: `roastloop rule {i} <finding> drop --note \"...\"`"],
+                "calls": [f"Allow more: `roastloop extend {i} --calls 6`"],
+                "budget": [f"Allow more: `roastloop extend {i} --usd 5`"],
+                "size": [f"Accept the size: `roastloop extend {i} --lines 300`"],
+                "rounds": [f"Give guidance and one more try: `roastloop answer {i} \"...\"`",
+                           f"Or settle a finding: `roastloop rule {i} <finding> drop --note \"...\"`"],
+                }.get(s["reason_code"], [f"Give guidance and one more try: `roastloop answer {i} \"...\"`"]) + [f"Then: `roastloop resume {i}`"]
     if s["status"] in ("stopped", "failed", "running"):
-        return [f"Continue where it left off: `ccloop resume {i}`"]
+        return [f"Continue where it left off: `roastloop resume {i}`"]
     return []
 
 

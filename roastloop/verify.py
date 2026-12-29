@@ -39,12 +39,12 @@ def run(project: Project, workspace, commit: str, step: Path, should_stop) -> di
         for i, cmd in enumerate(project.verify.commands, 1):
             on_kill = lambda: None
             if project.verify.isolation == "container":
-                eng, name = engine(project), f"ccloop-{uuid.uuid4().hex[:12]}"
+                eng, name = engine(project), f"roastloop-{uuid.uuid4().hex[:12]}"
                 full, env = container_command(project, export, name, eng, cmd), process.clean_env(("XDG_RUNTIME_DIR", "DOCKER_HOST"))
                 on_kill = lambda: process.run([eng, "kill", name], step, env, 1, step / f"kill-{i}")
                 r = process.run(full, step, env, project.limits.verify_minutes, step / f"check-{i}", "", should_stop, on_kill)
             else:
-                with tempfile.TemporaryDirectory(prefix="ccloop-") as tmp:
+                with tempfile.TemporaryDirectory(prefix="roastloop-") as tmp:
                     env = {**process.clean_env(), "HOME": tmp, "TMPDIR": tmp, "PYTHONDONTWRITEBYTECODE": "1"}
                     r = process.run(cmd, export, env, project.limits.verify_minutes, step / f"check-{i}", "", should_stop)
             checks.append({"command": " ".join(cmd), "exit": r.code, "seconds": r.seconds, "timed_out": r.timed_out})

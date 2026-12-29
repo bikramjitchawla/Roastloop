@@ -1,5 +1,6 @@
-"""ccloop: the commands you type."""
+"""roastloop: the commands you type."""
 import argparse
+import contextlib
 import json
 import os
 import re
@@ -9,7 +10,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from . import __version__, alerts, config, controller, gitops, models, private, process, report, ship, store, verify
+from . import __version__, alerts, config, controller, gitops, models, private, process, report, ship, store, todo, verify
 from .config import ConfigError, Project, load
 from .controller import Controller
 from .gitops import GitError, Workspace
@@ -37,7 +38,7 @@ def project_file(name: str) -> Path:
 
 def projects() -> Path:
     """Your project settings live outside this repository, so they are never published with it."""
-    return Path(os.environ.get("CCLOOP_PROJECTS", store.home() / "projects")).expanduser()
+    return Path(os.environ.get("ROASTLOOP_PROJECTS", store.home() / "projects")).expanduser()
 
 
 def cmd_init(a) -> int:
@@ -48,7 +49,7 @@ def cmd_init(a) -> int:
     folder = projects() / a.name
     if folder.exists():
         raise RunError(f"{folder} already exists")
-    values = {"NAME": a.name, "REPO": str(repo), "BASE": a.base, "IMAGE": f"localhost/ccloop-{a.name}", "TEST": shlex.split(a.test)}
+    values = {"NAME": a.name, "REPO": str(repo), "BASE": a.base, "IMAGE": f"localhost/roastloop-{a.name}", "TEST": shlex.split(a.test)}
     text = (TEMPLATE / "project.toml").read_text(encoding="utf-8")
     for key, value in values.items():
         text = text.replace(f"@{key}@", json.dumps(value, ensure_ascii=False))
@@ -57,7 +58,7 @@ def cmd_init(a) -> int:
     for name, target in (("context.md", "context.md"), ("Containerfile", "Containerfile"), ("example-brief.md", "briefs/example.md")):
         shutil.copy(TEMPLATE / name, folder / target)
     load(folder / "project.toml")
-    print(f"- Created {folder}\n- Fill in context.md and the Containerfile, and list your protected files in project.toml\n- Then: ccloop image {a.name}")
+    print(f"- Created {folder}\n- Fill in context.md and the Containerfile, and list your protected files in project.toml\n- Then: roastloop image {a.name}")
     return 0
 
 
@@ -123,13 +124,91 @@ def cmd_start(a) -> int:
         brief = f"# {a.ask}\n\n## Done when\n\n" + "\n".join(f"- {d}" for d in a.done)
     else:
         raise RunError("say what you want: --brief FILE, or --ask \"...\" with at least one --done \"...\"")
+    return work(_begin(project, brief))
+
+
+def _begin(project: Project, brief: str):
     if project.verify.isolation == "container":
         _need_image(project)
     if note := ship.before_start(project):
         print(f"- {note}")
     run = controller.create_run(project, brief)
     print(f"- Run {run.state['id']}\n- Working on a private copy of {project.repo} at {run.state['base'][:8]}")
-    return work(run)
+    return run
+
+
+def cmd_suggest(a) -> int:
+    from .suggest import Search
+    project = models.apply(load(project_file(a.project), a.repo), _wanted_models(a))
+    if project.verify.isolation == "container":
+        _need_image(project)
+    search = Search(project)
+    try:
+        found = search.run()
+    finally:
+        if search.usd:
+            print(f"- Claude used ${search.usd:.2f}")
+    if search.dropped:
+        print("- Thrown out:\n" + "\n".join(f"  - {todo.line(t, 100)}: {todo.line(why)}" for t, why in search.dropped))
+    if not found:
+        print("- No new ideas that hold")
+        return 0
+    print("\n" + "\n\n".join("\n".join(todo.describe(i)) for i in found))
+    print(f"\n- Pick:     roastloop pick {a.project} {found[0]['id']}\n- Turn down: roastloop skip {a.project} {found[-1]['id']} --why \"...\"\n- Then:     roastloop work {a.project}")
+    alerts.note(project.name, "ideas for you", f"{len(found)} new. Pick from them on the board, or with:\nroastloop todo {project.name}")
+    return 0
+
+
+def cmd_todo(a) -> int:
+    name = load(project_file(a.project)).name
+    if a.ask or a.done:
+        item = todo.add(name, a.ask or "", a.done or [])
+        print(f"- Number {item['id']} is on the to-do list")
+        return 0
+    items = todo.read(name)["items"]
+    for state, title in (("doing", "Being worked on"), ("todo", "To do, in this order"), ("idea", "Ideas to pick from")):
+        if found := [i for i in items if i["state"] == state]:
+            print(f"\n{title}\n\n" + "\n\n".join("\n".join(todo.describe(i)) for i in found))
+    if done := [i for i in items if i["state"] == "done"][-5:]:
+        print("\nDone lately\n\n" + "\n".join(f"{i['id']:>3}. {i['title']}: {i['note']}" for i in done))
+    if not any(i["state"] in todo.OPEN for i in items):
+        print(f"- Nothing on the list. Find work with `roastloop suggest {a.project}`, or add your own: roastloop todo {a.project} --ask \"...\" --done \"...\"")
+    return 0
+
+
+def cmd_pick(a) -> int:
+    items = todo.pick(load(project_file(a.project)).name, a.number)
+    print("\n\n".join("\n".join(todo.describe(i)) for i in items) + f"\n\n- On the to-do list. Start with: roastloop work {a.project}")
+    return 0
+
+
+def cmd_skip(a) -> int:
+    items = todo.skip(load(project_file(a.project)).name, a.number, a.why)
+    print("\n".join(f"- Turned down, and not suggested again: {i['title']}" for i in items))
+    return 0
+
+
+def cmd_work(a) -> int:
+    """Go through the to-do lists. Every task is an ordinary run, and it still needs your approval or that of your rules."""
+    projects = [load(project_file(name)) for name in dict.fromkeys(a.project)]
+    if len({p.name for p in projects}) < len(projects) or len({p.repo for p in projects}) < len(projects):
+        raise ConfigError("two of these use the same project: name each one once")
+
+    def go(run):
+        (run.folder / "STOP").unlink(missing_ok=True)
+        work(run)
+
+    with contextlib.ExitStack() as held:
+        for p in projects:
+            held.enter_context(todo.one_at_a_time(p.name))
+        workers = [todo.Worker(p, _begin, go) for p in projects]
+        how = todo.work(workers, not a.no_wait)
+    for w in workers:
+        if w.over and (w.did or w.broke):
+            alerts.note(w.project.name, "to-do list", f"{w.over[0].upper()}{w.over[1:]}.")
+    if how == "stopped":
+        print(f"- Stopped. Go on with: roastloop work {' '.join(a.project)}")
+    return {"done": 1 if any(w.broke for w in workers) else 0, "waiting": 3, "stopped": 4}[how]
 
 
 def cmd_resume(a) -> int:
@@ -164,7 +243,7 @@ def cmd_diff(a) -> int:
 def cmd_stop(a) -> int:
     run = store.find(a.run)
     (run.folder / "STOP").touch()
-    print("- It stops within a second or two. `ccloop resume` continues it.")
+    print("- It stops within a second or two. `roastloop resume` continues it.")
     return 0
 
 
@@ -191,7 +270,7 @@ def cmd_extend(a) -> int:
 
 def _decided(run) -> int:
     waiting = run.state["status"] == "needs_you"
-    print(f"- Noted. {'Still to settle: ' + run.state['reason'] if waiting else 'Continue with: ccloop resume ' + run.state['id']}")
+    print(f"- Noted. {'Still to settle: ' + run.state['reason'] if waiting else 'Continue with: roastloop resume ' + run.state['id']}")
     return 0
 
 
@@ -272,7 +351,7 @@ def cmd_audit(a) -> int:
 def _need_image(project: Project) -> None:
     eng = verify.engine(project)
     if subprocess.run([eng, "image", "inspect", project.verify.image], capture_output=True).returncode:
-        raise RunError(f"the test image {project.verify.image} does not exist yet: run `ccloop image {project.name}` first")
+        raise RunError(f"the test image {project.verify.image} does not exist yet: run `roastloop image {project.name}` first")
 
 
 def cmd_image(a) -> int:
@@ -367,7 +446,7 @@ def cmd_eval(a) -> int:
         raise RunError("not started")
     out = review_eval.run_eval(codex, cases, a.trials, a.max_reviews)
     print(review_eval.text(out))
-    print(f"\n- Everything Codex said: {out['path']}\n- Earlier results: ccloop eval --history")
+    print(f"\n- Everything Codex said: {out['path']}\n- Earlier results: roastloop eval --history")
     return 0 if out["results"] else 1
 
 
@@ -388,8 +467,8 @@ def cmd_alerts(a) -> int:
     elif a.test:
         to = alerts.load()
         if not to:
-            raise RunError("alerts are not set up: run `ccloop alerts`")
-        alerts.send("ccloop", "This is a test.", to)
+            raise RunError("alerts are not set up: run `roastloop alerts`")
+        alerts.send("roastloop", "This is a test.", to)
         print(f"- Sent through {to['to']}")
     else:
         require_person("setting up alerts")
@@ -403,7 +482,7 @@ def cmd_demo(a) -> int:
 
 
 def parser() -> argparse.ArgumentParser:
-    p = argparse.ArgumentParser(prog="ccloop", description="Claude builds, Codex reviews, a script referees, you approve.")
+    p = argparse.ArgumentParser(prog="roastloop", description="Claude builds, Codex reviews, a script referees, you approve.")
     p.add_argument("--version", action="version", version=__version__)
     sub = p.add_subparsers(required=True, metavar="command")
 
@@ -434,6 +513,14 @@ def parser() -> argparse.ArgumentParser:
     add("models", cmd_models, "Show or change which models a project uses", project, *models_for)
     add("start", cmd_start, "Start a run", project, repo, *models_for, (["--brief"], {"help": "a brief file, or its name in the project's briefs/"}),
         (["--ask"], {"help": "what you want, in one line"}), (["--done"], {"action": "append", "help": "a point that must be true at the end (repeat it)"}))
+    many = (["number"], {"type": int, "nargs": "+", "help": "the numbers on the list"})
+    add("suggest", cmd_suggest, "Let Claude look for work and Codex check it. Nothing is changed, and you pick", project, repo, *[m for m in models_for if m[0][0] != "--build"])
+    add("todo", cmd_todo, "Show the ideas and the to-do list, or add a task of your own", project,
+        (["--ask"], {"help": "what you want, in one line"}), (["--done"], {"action": "append", "help": "a point that must be true at the end (repeat it)"}))
+    add("pick", cmd_pick, "Put ideas on the to-do list", project, many)
+    add("skip", cmd_skip, "Turn ideas down, so that they are not suggested again", project, many, (["--why"], {"default": "", "help": "Claude sees this next time"}))
+    add("work", cmd_work, "Work through the to-do list, one task at a time", (["project"], {"nargs": "+", "help": "one or more projects"}),
+        (["--no-wait"], {"action": "store_true", "help": "end instead of waiting for your decision or for tomorrow"}))
     add("status", cmd_status, "List the runs, or show one", (["run"], {"nargs": "?"}))
     add("board", cmd_board, "Watch the work in your browser (it only shows, it cannot decide)",
         (["--port"], {"type": int, "default": 5299}), (["--no-open"], {"action": "store_true", "help": "print the address, open nothing"}),
@@ -461,6 +548,8 @@ def parser() -> argparse.ArgumentParser:
 def main(argv=None) -> int:
     a = parser().parse_args(argv)
     try:
+        if moved := store.adopt_old_home():
+            print(f"- {moved}", file=sys.stderr)
         return a.fn(a)
     except (RunError, ConfigError, GitError) as e:
         print(f"- {report.clean(e)}", file=sys.stderr)

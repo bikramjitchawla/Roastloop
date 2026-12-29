@@ -1,4 +1,4 @@
-"""How good is Codex as the reviewer? `ccloop eval` gives it changes whose right answer is known.
+"""How good is Codex as the reviewer? `roastloop eval` gives it changes whose right answer is known.
 
 Every case comes twice: the change done right, and the same change with one bug planted in it. The project's own tests
 pass on both, as they would in a real run. Which of the two is wrong is proven by a hidden test, not by an opinion.
@@ -88,17 +88,17 @@ def fingerprint(cases: list[Case]) -> str:
 @contextmanager
 def _new_home():
     """A folder of its own for one review, gone afterwards. It never shows up among your runs."""
-    before = os.environ.get("CCLOOP_HOME")
+    before = os.environ.get("ROASTLOOP_HOME")
     store.home().mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="review-", dir=store.home()) as tmp:
-        os.environ["CCLOOP_HOME"] = tmp
+        os.environ["ROASTLOOP_HOME"] = tmp
         try:
             yield Path(tmp)
         finally:
             if before is None:
-                del os.environ["CCLOOP_HOME"]
+                del os.environ["ROASTLOOP_HOME"]
             else:
-                os.environ["CCLOOP_HOME"] = before
+                os.environ["ROASTLOOP_HOME"] = before
 
 
 def review(case: Case, version: str, codex: Codex, hidden: list[str], minutes: float) -> dict:

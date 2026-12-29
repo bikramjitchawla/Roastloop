@@ -19,9 +19,9 @@ claude_usd_per_call = 3.0
 claude_usd_total = 12.0
 call_minutes = 20
 verify_minutes = 10
-diff_lines = 400
+diff_lines = 0               # 0: no limit. 400 would ask you about every change above 400 lines
 
-# `ccloop models` shows and changes these.
+# `roastloop models` shows and changes these.
 [claude]
 design_model = "claude-opus-5-6"   # investigates and plans
 build_model = "claude-opus-5-6"    # writes the change
@@ -38,7 +38,7 @@ containerfile = "Containerfile"
 image_files = []             # repo files the image build needs, for example ["requirements.txt"]
 commands = [@TEST@]
 
-# What happens by itself after you approve. Off until you switch it on. The agents never do this: ccloop does,
+# What happens by itself after you approve. Off until you switch it on. The agents never do this: roastloop does,
 # with exactly the commit you approved.
 [ship]
 push = false                 # push it to `base` on GitHub, and update your checkout
@@ -53,3 +53,13 @@ approve = false
 files = []                   # only these may change, for example ["docs/*", "README.md"]
 max_lines = 60
 deploy = false               # true: such a change may also be deployed without you
+
+# What `roastloop suggest` looks for. It only reads. You pick what gets done.
+[suggest]
+avoid = []                   # in your own words, for example ["changes to the trading strategy or its limits"]
+most = 5
+
+# How much of the to-do list `roastloop work` may do in one day.
+[work]
+claude_usd_per_day = 10.0
+runs_per_day = 5

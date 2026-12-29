@@ -5,8 +5,8 @@ from zoneinfo import ZoneInfo
 
 import pytest
 
-from ccloop import cli, config, controller, ship, store
-from ccloop.store import RunError
+from roastloop import cli, config, controller, ship, store
+from roastloop.store import RunError
 
 DEPLOY = "#!/bin/sh\ngit rev-parse HEAD > \"$1\"\ngit status --porcelain >> \"$1\"\ncat stats.py >> \"$1\"\necho Updated\n"
 
@@ -21,7 +21,7 @@ def ready(lab, steps, monkeypatch, tmp_path):
     server, target = tmp_path / "server.git", tmp_path / "deployed"
 
     def start(settings="", change=lambda s: None, script=DEPLOY):
-        from ccloop import demo
+        from roastloop import demo
         change(steps)
         real = controller.create_run
 

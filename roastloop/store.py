@@ -1,6 +1,6 @@
 """A run on disk: state.json (where we are), events.jsonl (what happened), and one folder per step.
 
-The event log is a hash chain and records the hash of every file a step produced, so `ccloop audit` can tell
+The event log is a hash chain and records the hash of every file a step produced, so `roastloop audit` can tell
 when something was edited afterwards. It is tamper-evident, not tamper-proof: whoever can rewrite the whole
 folder can rebuild the chain.
 """
@@ -19,8 +19,21 @@ class RunError(Exception):
     pass
 
 
+class Busy(RunError):
+    """Another terminal works on this run right now."""
+
+
 def home() -> Path:
-    return Path(os.environ.get("CCLOOP_HOME", "~/.ccloop")).expanduser()
+    return Path(os.environ.get("ROASTLOOP_HOME", "~/.roastloop")).expanduser()
+
+
+def adopt_old_home() -> str:
+    """Until December 2026 this was called ccloop. Take its folder over, once: your settings, runs, keys and any STOP file."""
+    old, new = Path("~/.ccloop").expanduser(), Path("~/.roastloop").expanduser()
+    if "ROASTLOOP_HOME" in os.environ or new.exists() or not old.is_dir() or old.is_symlink():
+        return ""
+    old.rename(new)
+    return f"Moved your settings and runs from {old} to {new}"
 
 
 def now() -> str:
@@ -163,7 +176,7 @@ class Run:
             try:
                 fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
             except BlockingIOError:
-                raise RunError("this run is already being worked on in another terminal") from None
+                raise Busy("this run is already being worked on in another terminal") from None
             yield
 
     def stop_requested(self) -> bool:
@@ -179,5 +192,5 @@ def runs() -> list[Run]:
 def find(run_id: str) -> Run:
     matches = [r for r in runs() if r.state["id"].startswith(run_id)]
     if len(matches) != 1:
-        raise RunError(f"{'no run' if not matches else 'more than one run'} starts with {run_id!r} (see `ccloop status`)")
+        raise RunError(f"{'no run' if not matches else 'more than one run'} starts with {run_id!r} (see `roastloop status`)")
     return matches[0]

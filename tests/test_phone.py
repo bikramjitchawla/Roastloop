@@ -13,8 +13,8 @@ import urllib.error
 
 import pytest
 
-from ccloop import alerts, board, cli, phone, qr, store
-from ccloop.store import RunError
+from roastloop import alerts, board, cli, phone, qr, store
+from roastloop.store import RunError
 
 HOST, ME = "mac.tail1.ts.net", "me@example.com"
 STATUS = {"BackendState": "Running", "Self": {"DNSName": "Mac.tail1.ts.net.", "UserID": 7}, "User": {"7": {"LoginName": ME}}}
@@ -24,7 +24,7 @@ OPEN = "Available within your tailnet:\n\nhttps://mac.tail1.ts.net/"
 @pytest.fixture
 def tailscale(tmp_path, monkeypatch):
     """A stand-in for the `tailscale` command."""
-    monkeypatch.setenv("CCLOOP_HOME", str(tmp_path / "home"))
+    monkeypatch.setenv("ROASTLOOP_HOME", str(tmp_path / "home"))
 
     def put(status=STATUS, says=OPEN, stays=True):
         (tmp_path / "bin").mkdir(exist_ok=True)
@@ -132,7 +132,7 @@ def post(lab, monkeypatch):
 
 
 def switch_on(**to):
-    store.write_private(store.home() / alerts.FILE, json.dumps(to or {"to": "ntfy", "topic": "ccloop-abcdefghijkl"}))
+    store.write_private(store.home() / alerts.FILE, json.dumps(to or {"to": "ntfy", "topic": "roastloop-abcdefghijkl"}))
 
 
 def test_nothing_is_sent_until_you_switch_it_on(lab, steps, post):

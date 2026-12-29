@@ -1,4 +1,4 @@
-"""Which changes may pass without you. You write the rules, ccloop checks them, and the agents never see them.
+"""Which changes may pass without you. You write the rules, roastloop checks them, and the agents never see them.
 
 Off by default. A change that fails a single rule comes to you, with the reason. Nothing an agent says counts here:
 every point is read from the commit and the run's own records.
