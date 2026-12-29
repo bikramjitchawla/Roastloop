@@ -373,8 +373,8 @@ class Controller:
         commit = self.ws.commit_on(self.s["base"], "\n\n".join(x for x in (title, summary, f"roastloop run {self.s['id']}") if x),
                                    self.s.get("author") or gitops.owner(self.project.repo), f"{self.s['steps']:02d}-{step_name}")
         self.s["summary"] = summary
-        if notes:
-            self.s.setdefault("remarks", []).append(notes)
+        if notes and notes not in self.s.setdefault("remarks", []):        # often the same words after every round
+            self.s["remarks"].append(notes)
         step = self.run.folder / "steps" / f"{self.s['steps']:02d}-{step_name}" / "change.diff"
         step.write_text(self.ws.diff(self.s["head"], commit), encoding="utf-8")
         self.run.record_file(step)

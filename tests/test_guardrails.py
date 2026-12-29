@@ -1,7 +1,9 @@
 """What must not be possible."""
+import copy
 import fcntl
 import http.client
 import json
+import shutil
 import sys
 import threading
 import time
@@ -737,6 +739,10 @@ def test_every_round_stays_in_the_run_folder(lab):
 
 
 def test_a_commit_message_is_about_the_change_only(lab, steps):
+    steps["claude"][1]["answer"]["notes"] = steps["claude"][2]["answer"]["notes"] = "Same words twice."
+    lab.start(copy.deepcopy(steps))
+    assert lab.s["remarks"] == ["Same words twice."]
+    shutil.rmtree(lab.folder / "p")
     steps["claude"][2]["answer"] |= {"title": "Return 0.0 for every empty sequence.", "notes": "The owner may want None instead.",
                                      "summary": "I have no shell, so I could not run the tests. An empty tuple crashed as well. The tests were not run."}
     lab.start(steps)
