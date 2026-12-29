@@ -566,3 +566,147 @@ def test_weakening_the_tests_later_does_not_get_through(lab):
     assert lab.start(steps, "[tdd]\nfirst = true") == "ready"
     assert "they prove nothing about it" in lab.calls("claude")[3]["prompt"]
     assert [c["who"] for c in lab.calls()][:6] == ["claude", "codex", "claude", "claude", "claude", "codex"]      # Codex was not asked about it
+
+
+# ---- another branch, and into your branch ----------------------------------------------------------------------
+SHIPS = '[ship]\npush = true\ndeploy = ["./deploy.sh"]\n[auto]\napprove = true\nfiles = ["stats.py"]\nmax_lines = 500\ndeploy = true'
+
+
+def _project(lab, steps, settings=""):
+    path = demo.project(lab.folder / "p", steps, {"stats.py": demo.CODE, "test_stats.py": demo.TEST}, settings)
+    lab.repo = lab.folder / "p" / "repo"
+    lab.git("branch", "feature")
+    return path
+
+
+def test_another_base_switches_off_everything_that_happens_by_itself(lab, steps, capsys):
+    path = _project(lab, steps, SHIPS)
+    assert cli.main(["start", str(path), "--base", "feature", "--ask", "x", "--done", "y"]) == 0
+    run, said = store.runs()[0], capsys.readouterr().out
+    p = run.state["project"]
+    assert p["base"] == "feature" and not p["ship"]["push"] and not p["ship"]["deploy"] and not p["auto"]["approve"] and not p["auto"]["deploy"]
+    assert run.state["status"] == "ready" and "nothing is pushed, deployed or approved by itself" in said
+    controller.approve(run, run.state["head"])
+    assert cli.main(["ship", run.state["id"]]) == 2 and "not switched on" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("name", ["main", "refs/heads/main", "heads/main"])
+def test_the_projects_own_branch_by_any_name_changes_nothing(lab, steps, name):
+    p = config.load(_project(lab, steps, SHIPS))
+    before = p.to_dict()
+    cli._other_base(p, name)
+    assert p.to_dict() == before
+
+
+def test_a_base_that_is_not_there(lab, steps, capsys):
+    path = _project(lab, steps)
+    for name in ("gone", "--upload-pack=x"):
+        assert cli.main(["start", str(path), f"--base={name}", "--ask", "x", "--done", "y"]) == 2
+    assert store.runs() == []
+
+
+def _approved(lab, steps, base="main"):
+    path = _project(lab, steps)
+    p = config.load(path)
+    if base != "main":
+        cli._other_base(p, base)
+    lab.run = controller.create_run(p, demo.BRIEF)
+    assert lab.go() == "ready"
+    controller.approve(lab.run, lab.s["head"])
+    return lambda: cli.main(["land", lab.s["id"]])
+
+
+@pytest.mark.parametrize("base, here", [("main", True), ("feature", False)])
+def test_land_brings_in_exactly_the_approved_commit_and_pushes_nothing(lab, steps, person, capsys, base, here):
+    land = _approved(lab, steps, base)
+    hook = lab.repo / ".git" / "hooks" / "post-merge"
+    hook.write_text(f"#!/bin/sh\ntouch {lab.folder}/hook-ran\n")
+    hook.chmod(0o755)
+    lab.git("remote", "add", "origin", str(lab.folder / "nowhere"))
+    (lab.repo / "notes-of-mine.txt").write_text("not tracked")
+    person()
+    assert land() == 0
+    said = capsys.readouterr().out
+    assert lab.git("rev-parse", base).strip() == lab.s["head"] and ("if not numbers" in (lab.repo / "stats.py").read_text()) == here
+    assert lab.git("rev-parse", "main" if base != "main" else "feature").strip() == lab.s["base"]
+    assert lab.git("status", "--porcelain", "--untracked-files=no") == "" and not (lab.folder / "hook-ran").exists()
+    assert f"push origin {base}" in said and "Nothing was pushed" in said and store.find(lab.s["id"]).audit() == []
+    assert land() == 0 and [e["kind"] for e in lab.run.events()].count("landed") == 1          # again changes nothing
+
+
+def test_land_refuses_when_the_branch_has_moved(lab, steps, person, capsys):
+    land = _approved(lab, steps)
+    lab.git("-c", "user.name=x", "-c", "user.email=x@x", "commit", "-q", "--allow-empty", "-m", "mine")
+    mine = lab.git("rev-parse", "main")
+    person()
+    assert land() == 2 and "main has moved since this run started" in capsys.readouterr().err and lab.git("rev-parse", "main") == mine
+
+
+@pytest.mark.parametrize("base", ["main", "feature"])
+def test_land_refuses_over_uncommitted_work(lab, steps, person, capsys, base):
+    land = _approved(lab, steps, base)
+    (lab.repo / "stats.py").write_text("half-finished work of mine")
+    person()
+    assert land() == 2 and "uncommitted changes" in capsys.readouterr().err
+    assert (lab.repo / "stats.py").read_text() == "half-finished work of mine" and lab.git("rev-parse", base).strip() == lab.s["base"]
+
+
+def test_land_does_not_overwrite_a_file_git_does_not_know(lab, steps, person):
+    steps["claude"][2]["write"]["new.py"] = "x = 1\n"
+    land = _approved(lab, steps)
+    (lab.repo / "new.py").write_text("mine")
+    person()
+    assert land() == 2 and (lab.repo / "new.py").read_text() == "mine" and lab.git("rev-parse", "main").strip() == lab.s["base"]
+
+
+def test_land_refuses_a_branch_that_another_worktree_uses(lab, steps, person):
+    land = _approved(lab, steps, "feature")
+    lab.git("worktree", "add", "-q", str(lab.folder / "other"), "feature")
+    person()
+    assert land() == 2 and lab.git("rev-parse", "feature").strip() == lab.s["base"]
+
+
+def test_land_needs_an_approval_and_untouched_records(lab, steps, person, capsys):
+    person()
+    path = _project(lab, steps)
+    lab.run = controller.create_run(config.load(path), demo.BRIEF)
+    lab.go()
+    assert cli.main(["land", lab.s["id"]]) == 2 and "only an approved run" in capsys.readouterr().err
+    controller.approve(lab.run, lab.s["head"])
+    (lab.run.folder / "brief.md").write_text("something else")
+    assert cli.main(["land", lab.s["id"]]) == 2 and "brief.md was changed" in capsys.readouterr().err
+    assert lab.git("rev-parse", "main").strip() == lab.s["base"]
+
+
+def test_land_refuses_a_state_that_names_another_commit(lab, steps, person, capsys):
+    """Someone edits state.json after the approval. The log still knows which commit was approved."""
+    land = _approved(lab, steps)
+    first = lab.run.events()
+    other = next(e["data"]["commit"] for e in first if e["kind"] == "commit")
+    lab.s["approval"]["commit"] = lab.s["head"] = other
+    lab.run.save()
+    person()
+    assert land() == 2 and "not in the event log" in capsys.readouterr().err and lab.git("rev-parse", "main").strip() == lab.s["base"]
+
+
+def test_land_needs_a_local_branch(lab, steps, person, capsys):
+    path = _project(lab, steps)
+    lab.git("update-ref", "refs/remotes/origin/pr", "main")
+    p = config.load(path)
+    cli._other_base(p, "origin/pr")
+    lab.run = controller.create_run(p, demo.BRIEF)
+    lab.go()
+    controller.approve(lab.run, lab.s["head"])
+    person()
+    assert cli.main(["land", lab.s["id"]]) == 2 and "not a local branch" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("command", [["land", "RUN"], ["extend", "RUN", "--calls", "2", "--resume"], ["answer", "RUN", "ok", "--resume"], ["rule", "RUN", "C1", "drop", "--resume"]])
+def test_an_agent_can_neither_land_nor_use_resume_to_get_past_you(lab, steps, person, monkeypatch, capsys, command):
+    lab.start(steps, "limits = {agent_calls = 2}")
+    command = [lab.s["id"] if x == "RUN" else x for x in command]
+    assert cli.main(command) == 2 and "terminal" in capsys.readouterr().err
+    person()
+    monkeypatch.setenv("CODEX_THREAD_ID", "1")
+    before = len(lab.calls())
+    assert cli.main(command) == 2 and "for you to do yourself" in capsys.readouterr().err and len(lab.calls()) == before

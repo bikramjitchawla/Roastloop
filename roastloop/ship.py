@@ -164,6 +164,42 @@ def ship(run: Run, say=print, sleep=time.sleep, deploy: bool | None = None) -> N
             raise RunError(f"{e}\n- What is done stays done. Continue with: roastloop ship {run.state['id']}") from None
 
 
+def land(run: Run) -> str:
+    """Move the local branch that the run started from forward to the approved commit. Returns the branch's name.
+
+    Nothing is merged by guesswork and nothing is pushed: either the branch is where the run left it, or this refuses."""
+    with run.lock():
+        run.reload()
+        project, approval = Project.from_dict(run.state["project"]), run.state.get("approval")
+        if run.state["status"] != "approved" or not approval or approval["commit"] != run.state["head"]:
+            raise RunError("only an approved run can be brought into your branch")
+        if problems := run.audit():
+            raise RunError("not brought in: " + "; ".join(problems))
+        commit, (ref, tip) = approval["commit"], gitops.resolve(project.repo, project.base)
+        name = ref.removeprefix("refs/heads/")
+        if not ref.startswith("refs/heads/"):
+            raise RunError(f"{project.base} is not a local branch. Make one from it with `git switch`, and give that to `--base` next time")
+        if tip != commit:
+            if tip != run.state["base"]:
+                raise RunError(f"{name} has moved since this run started (it is at {tip[:8]}, not {run.state['base'][:8]}). The mix of both was never tested or approved: start a new run")
+            if gitops._git([*_checkout(project), "status", "--porcelain", "--untracked-files=no"]).strip():
+                raise RunError(f"your checkout {project.repo} has uncommitted changes: commit or stash them first")
+            _git([*_checkout(project), "fetch", "-q", "--no-tags", "--no-write-fetch-head", str(run.folder / "repo.git"), f"refs/heads/{run.state['branch']}"])
+            if gitops._git([*_checkout(project), "rev-parse", f"{commit}^{{tree}}"]).strip() != approval["tree"]:
+                raise RunError("the approved commit does not hold what was approved")
+            if gitops._git([*_checkout(project), "rev-parse", "--symbolic-full-name", "HEAD"]).strip() == ref:
+                _git([*_checkout(project), "merge", "-q", "--ff-only", commit])
+            else:
+                _git([*_checkout(project), "branch", "-q", "-f", "--no-track", name, commit])     # git refuses if another worktree uses it
+            if gitops.resolve(project.repo, ref)[1] != commit:
+                raise RunError(f"{name} is not at {commit[:8]}: look at your checkout")
+        if (run.state.get("landed") or {}).get("commit") != commit:
+            run.state["landed"] = {"commit": commit, "branch": name}
+            run.save()
+            run.event("landed", commit=commit, branch=name)
+        return name
+
+
 def _push(run: Run, project: Project, commit: str, done: dict, say) -> None:
     if done["pushed"] == commit:
         return

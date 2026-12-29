@@ -173,7 +173,7 @@ def _outcome(run) -> tuple[str, str]:
             return "wait", "the deploy"
         return "over", "deployed" if done.get("deployed") else "pushed"
     if gitops.resolve(project.repo, project.base)[1] == s["base"]:
-        return "wait", f"you to bring {s['head'][:8]} into {project.base}: roastloop status {s['id']}"
+        return "wait", f"you to bring {s['head'][:8]} into {project.base}: roastloop land {s['id']}"
     return "over", "approved"
 
 

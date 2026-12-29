@@ -116,8 +116,18 @@ def _stop_warning() -> str:
     return f"{', '.join(map(report.clean, names))} in {store.home()} stops nothing: the name must be exactly STOP. To stop every run: roastloop stop --all" if names else ""
 
 
+def _other_base(project: Project, base: str) -> None:
+    """For one run. What your settings do by themselves was meant for the project's own branch, so none of it holds here."""
+    if gitops.resolve(project.repo, base)[0] == gitops.resolve(project.repo, project.base)[0]:
+        return
+    print(f"- This run starts from {report.clean(base)}, not from {project.base}. So nothing is pushed, deployed or approved by itself, whatever the project file says")
+    project.base, project.ship, project.auto = base, config.Ship(remote=project.ship.remote), config.Auto()
+
+
 def cmd_start(a) -> int:
     project = models.apply(load(project_file(a.project), a.repo), _wanted_models(a))
+    if a.base:
+        _other_base(project, a.base)
     if a.brief:
         path = Path(a.brief).expanduser()
         beside = Path(project.folder) / "briefs" / f"{a.brief}.md"
@@ -272,25 +282,28 @@ def cmd_rule(a) -> int:
     require_person("settling a finding")
     run = store.find(a.run)
     controller.rule(run, a.finding, a.decision, a.note)
-    return _decided(run)
+    return _decided(run, a)
 
 
 def cmd_answer(a) -> int:
     require_person("answering for the owner")
     run = store.find(a.run)
     controller.answer(run, a.text)
-    return _decided(run)
+    return _decided(run, a)
 
 
 def cmd_extend(a) -> int:
     require_person("raising a limit")
     run = store.find(a.run)
     controller.extend(run, a.rounds, a.calls, a.usd, a.lines)
-    return _decided(run)
+    return _decided(run, a)
 
 
-def _decided(run) -> int:
+def _decided(run, a) -> int:
     waiting = run.state["status"] == "needs_you"
+    if a.resume and not waiting:
+        print("- Noted. It goes on now.")
+        return cmd_resume(a)
     print(f"- Noted. {'Still to settle: ' + run.state['reason'] if waiting else 'Continue with: roastloop resume ' + run.state['id']}")
     return 0
 
@@ -327,6 +340,15 @@ def cmd_approve(a) -> int:
         print("- Approved.")
         return cmd_ship(a)
     print("\n".join(["- Approved.", *[f"- {x}" for x in report.next_steps(run)]]))
+    return 0
+
+
+def cmd_land(a) -> int:
+    """Your checkout is yours: only you bring something into it, and only what you or your rules approved."""
+    require_person("bringing a change into your branch")
+    run = store.find(a.run)
+    ship.land(run)
+    print("\n".join(f"- {x}" for x in report.next_steps(run)))
     return 0
 
 
@@ -537,7 +559,9 @@ def parser() -> argparse.ArgumentParser:
     add("image", cmd_image, "Build the container image that the tests run in", project, repo)
     add("models", cmd_models, "Show or change which models a project uses", project, *models_for)
     add("start", cmd_start, "Start a run", project, repo, *models_for, (["--brief"], {"help": "a brief file, or its name in the project's briefs/"}),
-        (["--ask"], {"help": "what you want, in one line"}), (["--done"], {"action": "append", "help": "a point that must be true at the end (repeat it)"}))
+        (["--ask"], {"help": "what you want, in one line"}), (["--done"], {"action": "append", "help": "a point that must be true at the end (repeat it)"}),
+        (["--base"], {"help": "start from this local branch, for this run only. Nothing is then pushed, deployed or approved by itself"}))
+    go_on = (["--resume"], {"action": "store_true", "help": "continue the run at once, if nothing else is left to decide"})
     many = (["number"], {"type": int, "nargs": "+", "help": "the numbers on the list"})
     add("suggest", cmd_suggest, "Let Claude look for work and Codex check it. Nothing is changed, and you pick", project, repo, *[m for m in models_for if m[0][0] != "--build"])
     add("todo", cmd_todo, "Show the ideas and the to-do list, or add a task of your own", project,
@@ -558,12 +582,13 @@ def parser() -> argparse.ArgumentParser:
     add("stop", cmd_stop, "Stop a run safely, or all of them", (["run"], {"nargs": "?", "help": "run id, or the start of one"}),
         (["--all"], {"action": "store_true", "help": "stop every run, and let none start until you delete the STOP file"}))
     add("resume", cmd_resume, "Continue after a stop, a crash, a failure or your decision", run)
-    add("answer", cmd_answer, "Answer a question or give guidance", run, (["text"], {}))
+    add("answer", cmd_answer, "Answer a question or give guidance", run, (["text"], {}), go_on)
     add("rule", cmd_rule, "Settle a finding the agents disagree on", run, (["finding"], {}),
-        (["decision"], {"choices": ["fix", "drop"]}), (["--note"], {"default": "", "help": "why; both agents will see it"}))
+        (["decision"], {"choices": ["fix", "drop"]}), (["--note"], {"default": "", "help": "why; both agents will see it"}), go_on)
     add("extend", cmd_extend, "Raise a limit for this run only", run, *[([f"--{n}"], {"type": t, "default": t(0)})
-        for n, t in (("rounds", int), ("calls", int), ("usd", float), ("lines", int))])
+        for n, t in (("rounds", int), ("calls", int), ("usd", float), ("lines", int))], go_on)
     add("approve", cmd_approve, "Approve one exact commit", run)
+    add("land", cmd_land, "Bring an approved commit into the local branch it started from. Nothing is pushed", run)
     add("ship", cmd_ship, "Push and deploy an approved run, or continue where that stopped", run)
     add("reject", cmd_reject, "Turn a change down", run, (["--why"], {"default": ""}))
     add("check", cmd_check, "Is this commit the approved one?", run, (["--commit"], {"required": True, "help": "full commit id"}))
