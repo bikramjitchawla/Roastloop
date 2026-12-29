@@ -458,3 +458,23 @@ def test_nothing_is_started_that_was_not_picked(lab):
     path = demo.project(lab.folder / "p", {"claude": [], "codex": []}, {"stats.py": demo.CODE, "test_stats.py": demo.TEST})
     todo.put("demo", {"title": "An idea", "done": ["x"], "by": "suggest"}, "idea")
     assert cli.main(["work", str(path)]) == 0 and store.runs() == [] and lab.calls() == []
+
+
+# ---- tests first -----------------------------------------------------------------------------------------------
+@pytest.mark.parametrize("write, why", [({"test_stats.py": demo.NEW_TEST, "stats.py": demo.SECOND}, "only test files may change"), ({}, "no new test")])
+def test_only_tests_may_change_in_that_step(lab, write, why):
+    steps = demo.scenario(first=True)
+    steps["claude"][1:1] = [{"write": write, "answer": {"summary": "", "responses": []}}] * 2
+    assert lab.start(steps, "[tdd]\nfirst = true") == "needs_you" and lab.s["reason_code"] == "tests" and why in lab.s["reason"]
+    assert lab.s["head"] == lab.s["base"]
+    controller.answer(lab.run, "Test the empty list")
+    assert lab.go() == "ready" and "Test the empty list" in lab.calls("claude")[3]["prompt"]
+
+
+def test_weakening_the_tests_later_does_not_get_through(lab):
+    steps = demo.scenario(first=True)
+    steps["claude"][2]["write"]["test_stats.py"] = demo.TEST + "\n    def test_empty_list(self):\n        self.assertTrue(True)\n"
+    steps["claude"].insert(3, {"write": {"test_stats.py": demo.NEW_TEST}, "answer": {"summary": "", "responses": []}})
+    assert lab.start(steps, "[tdd]\nfirst = true") == "ready"
+    assert "they prove nothing about it" in lab.calls("claude")[3]["prompt"]
+    assert [c["who"] for c in lab.calls()][:6] == ["claude", "codex", "claude", "claude", "claude", "codex"]      # Codex was not asked about it

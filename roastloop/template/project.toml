@@ -14,7 +14,7 @@ private = ["~/Desktop", "~/Documents", "~/Downloads"]
 [limits]
 design_rounds = 2
 fix_rounds = 3
-agent_calls = 16
+agent_calls = 18
 claude_usd_per_call = 3.0
 claude_usd_total = 12.0
 call_minutes = 20
@@ -63,3 +63,8 @@ most = 5
 [work]
 claude_usd_per_day = 10.0
 runs_per_day = 5
+
+# Tests first: written before the change, seen to fail, and worth something.
+[tdd]
+first = true
+places = 12                  # changed places that are taken out again to see if a test notices. 0: none
