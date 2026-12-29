@@ -20,6 +20,7 @@ NTFY, TELEGRAM = "https://ntfy.sh/", "https://api.telegram.org/bot"
 TOKEN, TOPIC = r"[0-9]{6,12}:[A-Za-z0-9_-]{30,50}", r"[A-Za-z0-9_-]{16,64}"
 NEEDS = {"questions": "Claude has a question for you.", "disagree": "Claude and Codex disagree. You decide.",
          "size": "The change is bigger than your limit.", "calls": "The limit of agent calls is used up.", "budget": "The Claude budget is used up.",
+         "tests": "Claude could not write a test that fails today.",
          "rounds": "There is still a problem after the last allowed round.", "secret": "A change seemed to add a secret, so it was thrown away.",
          "forbidden": "A change touched files it must not, so it was thrown away."}
 

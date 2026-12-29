@@ -23,7 +23,7 @@ class ConfigError(Exception):
 class Limits:
     design_rounds: int = 2          # times Claude may revise the design after a review
     fix_rounds: int = 3             # times Claude may fix the code after a review or a failed test run
-    agent_calls: int = 16           # all calls to both agents, retries included
+    agent_calls: int = 18           # all calls to both agents, retries included
     claude_usd_per_call: float = 3.0
     claude_usd_total: float = 12.0
     call_minutes: float = 20
@@ -79,6 +79,13 @@ class Auto:
 
 
 @dataclass
+class Tdd:
+    """Tests first."""
+    first: bool = True              # tests are written and seen to fail before the change, and must fail without it
+    places: int = 12                # how many changed places are taken out again to see if a test notices; 0: none
+
+
+@dataclass
 class Suggest:
     """What `roastloop suggest` looks for."""
     avoid: list[str] = field(default_factory=list)         # in your own words: what you do not want suggested
@@ -109,6 +116,7 @@ class Project:
     verify: Verify = field(default_factory=Verify)
     ship: Ship = field(default_factory=Ship)
     auto: Auto = field(default_factory=Auto)
+    tdd: Tdd = field(default_factory=Tdd)
     suggest: Suggest = field(default_factory=Suggest)
     work: Work = field(default_factory=Work)
     folder: str = ""                # where the project file lives
@@ -120,7 +128,7 @@ class Project:
     def from_dict(cls, d: dict) -> "Project":
         d = dict(d)
         for key, kind in (("limits", Limits), ("claude", Claude), ("codex", Codex), ("verify", Verify), ("ship", Ship), ("auto", Auto),
-                          ("suggest", Suggest), ("work", Work)):
+                          ("suggest", Suggest), ("work", Work), ("tdd", Tdd)):
             d[key] = _build(kind, d.get(key, {}), key)
         return _build(cls, d, "project")
 
@@ -153,6 +161,8 @@ class Project:
                                     ("work.claude_usd_per_day", self.work.claude_usd_per_day, (int, float))):
             if isinstance(value, bool) or not isinstance(value, kinds) or not 0 < value < float("inf"):
                 raise ConfigError(f"{where} must be a number above 0")
+        if type(self.tdd.first) is not bool or type(self.tdd.places) is not int or self.tdd.places < 0:
+            raise ConfigError("tdd: `first` is true or false, and `places` is a whole number, 0 or more")
         s = self.ship
         if type(s.push) is not bool or not isinstance(s.deploy, list) or not all(isinstance(x, str) and x for x in s.deploy):
             raise ConfigError('ship: `push` is true or false, and `deploy` is a list like ["./deploy.sh", "server"]')

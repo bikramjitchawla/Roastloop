@@ -19,8 +19,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
-from . import controller, models, phone, qr, report, rules, ship, store, todo
-from .config import Project
+from . import controller, models, phone, qr, report, review_eval, rules, ship, store, todo
+from .config import ConfigError, Project
 from .gitops import GitError, Workspace
 
 PAGE = Path(__file__).parent / "board_page"
@@ -59,7 +59,7 @@ def _answer(run, step: str) -> dict:
 def frames(run) -> list[dict]:
     """The run as a list of moments, told from the event log: what the page lists and replays."""
     out = []
-    now = {"station": "baseline", "who": "", "open": 0, "commit": "", "mood": "work",
+    now = {"station": "baseline", "who": "", "open": 0, "commit": "", "mood": "work", "built": False,
            "passed": {"baseline": False, "design_review": False, "verify": False, "review": False}}
 
     def add(event, text, detail="", **change):
@@ -83,9 +83,17 @@ def frames(run) -> list[dict]:
         elif kind == "answer":
             _agent_answer(run, e, now, add)
         elif kind == "commit":
-            again = now["commit"] != ""
-            add(e, f"Claude {'fixed it, in' if again else 'made the change, in'} {_plural(len(d['files']), 'file')}", ", ".join(d["files"]),
+            first, again = d.get("what") == "tests", now["built"]
+            now["built"] = again or not first
+            add(e, f"Claude {'wrote the tests first, in' if first else 'fixed it, in' if again else 'made the change, in'} {_plural(len(d['files']), 'file')}", ", ".join(d["files"]),
                 station="build", who="claude", commit=d["commit"][:8], mood="work", passed={"verify": False, "review": False})
+        elif kind == "red":
+            add(e, "The tests fail without the change, as they should" if d["ok"] else "The tests pass without the change, so they prove nothing",
+                who="", mood="good" if d["ok"] else "bad")
+        elif kind == "places" and d["tried"]:
+            n = d["tried"] - len(d["unnoticed"])
+            add(e, f"{n} of {d['tried']} changed places are held by a test", ", ".join(d["unnoticed"]) and "No test notices " + ", ".join(d["unnoticed"]),
+                who="", mood="work" if d["unnoticed"] else "good")
         elif kind in ("change_refused", "secret_refused"):
             add(e, "The change was thrown away", "; ".join(d["problems"]), station="build", mood="bad")
         elif kind == "ruling":
@@ -122,7 +130,7 @@ def frames(run) -> list[dict]:
 def _agent_answer(run, e: dict, now: dict, add) -> None:
     d, value = e["data"], _answer(run, e["data"]["step"])
     name = {"claude": "Claude", "codex": "Codex"}.get(d["agent"], d["agent"])
-    place = {"architect": "design", "design_reviewer": "design_review", "developer": "build", "reviewer": "review"}.get(d["role"], now["station"])
+    place = {"architect": "design", "design_reviewer": "design_review", "test_writer": "build", "developer": "build", "reviewer": "review"}.get(d["role"], now["station"])
     if not d["ok"]:
         add(e, f"{name} gave no usable answer", "; ".join(d["problems"]), station=place, who=d["agent"], mood="bad")
     elif d["role"] == "architect":
@@ -153,7 +161,7 @@ def _live(run, silent: float) -> dict:
     pending = [f for f in s["findings"] if f["severity"] == "blocking" and f["status"] in controller.PENDING]
     commit = s["head"][:8] if s["head"] != s["base"] else ""
     n, who, mood = len(pending), "", "work"
-    station = "you" if s["stage"] == "settled" else s["stage"]
+    station = {"settled": "you", "tests": "build"}.get(s["stage"], s["stage"])
     if run.paused():
         text, mood = "Paused. Nobody is working on this run", "you"
     elif s["status"] == "running":
@@ -163,6 +171,7 @@ def _live(run, silent: float) -> dict:
             "baseline": ("", "Running your tests before any change"),
             "design": ("claude", "Claude is revising the plan" if plan else "Claude is planning the change"),
             "design_review": ("codex", "Codex is checking the plan"),
+            "tests": ("claude", "Claude is writing the tests first"),
             "build": ("claude", f"Claude is fixing {_plural(len(code), 'problem')}" if code else
                       "Claude is fixing the failing tests" if s["test_log"] else "Claude is building the change"),
             "verify": ("", f"Running the tests on {commit}"),
@@ -188,7 +197,7 @@ def _live(run, silent: float) -> dict:
 def row(run) -> dict:
     s = run.state
     return {"id": s["id"], "title": report.clean(s["title"]), "project": s["project"]["name"], "status": "paused" if run.paused() else s["status"],
-            "station": "you" if s["status"] in ("ready", "approved") or s["stage"] == "settled" else s["stage"], "created": s["created"]}
+            "station": "you" if s["status"] in ("ready", "approved") or s["stage"] == "settled" else "build" if s["stage"] == "tests" else s["stage"], "created": s["created"]}
 
 
 def detail(run) -> dict:
@@ -223,6 +232,8 @@ def gate(run) -> dict | None:
         n = len(marked["changes"])
         notes = [f"{_plural(len(marked['protected']), 'protected file')} in this change: approving asks for a second yes"] if marked["protected"] else []
         notes += [f"{_plural(len(marked['tests']), 'existing test')} edited: check that nothing was made easier"] if marked["tests"] else []
+        if (found := s.get("unnoticed")) and found["places"]:
+            notes.append(f"No test notices {_plural(len(found['places']), 'changed place')}: " + ", ".join(report.clean(f"{p['file']}:{p['line']}") for p in found["places"]))
         if s["status"] == "ready" and s["project"].get("auto", {}).get("approve"):
             notes = [f"Why it came to you: {x}" for x in rules.why_you(run)] or notes
         value = {"commit": s["head"][:8], "outcome": s["status"], "by": (s.get("approval") or {}).get("by", "you"), "problems": [report.clean(p) for p in controller.blockers(run)] if s["status"] == "ready" else [],
@@ -260,6 +271,43 @@ def lists() -> list[dict]:
         ended = [i for i in items if i["state"] == "done"][-5:]
         out.append({"project": report.clean(name), "items": [i for i in items if i["state"] != "done"] + ended[::-1]})
     return [x for x in out if x["items"]]
+
+
+def _eval_row(o: dict) -> dict:
+    s = o["score"]
+    return {"id": o["id"], "at": o["at"], "model": report.clean(o["model"] or "the default model"), "effort": report.clean(o["effort"] or "default"), "cases": report.clean(o["cases"]),
+            "running": o["running"], "done": len(o["results"]), "planned": o["planned"], "tokens": s["tokens"], "no_answer": s["no_answer"],
+            **{k: s[k] for k in ("caught", "right_place", "false_alarms")}}
+
+
+def evals() -> list[dict]:
+    return [_eval_row(o) for o in review_eval.results()[:30]]
+
+
+def eval_detail(wanted: str) -> dict | None:
+    """One result with what Codex said about every change. What it got wrong comes first."""
+    o = next((x for x in review_eval.results() if x["id"] == wanted), None)
+    if not o:
+        return None
+    planted = {}
+    try:
+        cases = review_eval.load_cases()
+        if review_eval.fingerprint(cases) == o["cases"]:
+            planted = {c.name: f"{c.bug_file} line {c.line()}: {c.bug_line}" for c in cases}
+    except (ConfigError, OSError):
+        pass
+    groups = ("missed", "alarm", "elsewhere", "no_answer", "right")
+
+    def group(r):
+        if r["error"]:
+            return "no_answer"
+        if r["version"] == "good":
+            return "alarm" if r["blocked"] else "right"
+        return "missed" if not r["blocked"] else "right" if r["right_place"] else "elsewhere"
+    rows = [{"case": report.clean(r["case"]), "kind": report.clean(r["kind"]), "version": r["version"], "group": group(r), "error": report.clean(r["error"]),
+             "planted": report.clean(planted.get(r["case"], "")) if r["version"] == "bad" else "",
+             "findings": [{k: report.clean(f[k]) for k in ("severity", "file", "line", "title", "detail")} for f in r["findings"]]} for r in o["results"]]
+    return {**_eval_row(o), "reviews": sorted(rows, key=lambda r: (groups.index(r["group"]), r["case"], r["version"]))}
 
 
 def diff(run) -> dict:
@@ -309,7 +357,11 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json([row(r) for r in reversed(store.runs())])
             if url.path == "/api/lists":
                 return self._json(lists())
+            if url.path == "/api/evals":
+                return self._json(evals())
             wanted = parse_qs(url.query).get("id", [""])[0]
+            if url.path == "/api/eval" and (found := eval_detail(wanted)):
+                return self._json(found)
             run = next((r for r in store.runs() if r.state["id"] == wanted), None)
             if run and url.path in ("/api/run", "/api/diff"):
                 return self._json(detail(run) if url.path == "/api/run" else diff(run))
@@ -374,7 +426,7 @@ def _show_code(link: str, login: str) -> None:
 def _demo() -> None:
     """The stand-in run from `roastloop demo`, slowed down so that it can be watched."""
     from . import demo as sample
-    steps = sample.scenario()
+    steps = sample.scenario(True)
     for answer in (*steps["claude"], *steps["codex"]):
         answer["sleep"] = 5
     controller.Controller(sample.prepare(steps), lambda text: None).advance()

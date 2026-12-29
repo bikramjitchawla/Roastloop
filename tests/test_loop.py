@@ -206,3 +206,5 @@ def test_a_run_that_nobody_works_on_is_shown_as_paused(lab, steps, capsys):
         cli.main(["status"])
         assert "paused" not in capsys.readouterr().out and report.next_steps(lab.run) == []
     assert lab.go() == "ready" and board.row(lab.run)["status"] == "ready"
+
+

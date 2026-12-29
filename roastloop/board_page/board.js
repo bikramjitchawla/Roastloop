@@ -181,7 +181,7 @@ function showScene(f, working) {
 }
 
 // ---- the page round it ----------------------------------------------------------------------------------------
-let lists = [], runs = [], run = null, chosen = '', moment = -1, tab = 'findings', change = null, playing = 0
+let lists = [], evals = [], result = null, runs = [], run = null, chosen = '', moment = -1, tab = 'findings', change = null, playing = 0
 const clock = (iso) => new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
 const ago = (s) => (s < 60 ? 'less than a minute' : s < 7200 ? `${Math.floor(s / 60)} minute${s < 120 ? '' : 's'}` : `${Math.floor(s / 3600)} hours`)
 const WORDS = { running: ['Working', ''], paused: ['Paused', 'you'], ready: ['Ready for you', 'you'], needs_you: ['Needs you', 'you'], approved: ['Approved', 'done'], rejected: ['Turned down', ''], stopped: ['Stopped', ''], failed: ['Failed', 'bad'] }
@@ -189,7 +189,7 @@ const WORDS = { running: ['Working', ''], paused: ['Paused', 'you'], ready: ['Re
 /** Draw a list again without taking the keyboard focus or the reading position away from the person using it. */
 function redraw(box, ...content) {
   const at = document.activeElement, i = box.contains(at) ? [...box.querySelectorAll('button')].indexOf(at) : -1, key = i >= 0 && at.dataset.key
-  box.replaceChildren(...content)
+  box.replaceChildren(...content.filter((x) => x))
   if (i < 0) return
   const now = [...box.querySelectorAll('button')], same = key ? now.find((b) => b.dataset.key === key) : now[i]
   if (same) same.focus({ preventScroll: true })
@@ -232,6 +232,60 @@ function showTask(project, i) {
     i.state !== 'done' && make('p', { class: 'facts' }, 'Done when'), i.state !== 'done' && make('ul', { 'aria-label': 'Done when' }, ...i.done.map((d) => make('li', {}, d))),
     i.state === 'idea' && copy(`roastloop pick ${project} ${i.id}`, 'Copy: do this'), i.state === 'idea' && copy(`roastloop skip ${project} ${i.id}`, 'Copy: not this'),
     i.run && runs.some((r) => r.id === i.run) && make('button', { class: 'open', type: 'button', 'data-key': i.run, onclick: () => choose(i.run) }, 'Watch the run')))
+}
+
+// ---- the reviewer's eval --------------------------------------------------------------------------------------
+const EVALS = 'evals'
+let picked = '', evalsKey = ''
+const percent = (s) => (s.of ? `${Math.round((s.n / s.of) * 100)}%` : 'none yet')
+/** A dot for what was measured, on a bar for where the true value probably is. */
+const range = (s, colour) => svg('svg', { class: 'range', viewBox: '0 0 200 22', preserveAspectRatio: 'none', 'aria-hidden': 'true' }, line('M0 11 H200', 'line', 2, { 'vector-effect': 'non-scaling-stroke' }),
+  ...(s.of ? [line(`M${s.low * 200} 11 H${s.high * 200}`, colour, 8, { opacity: 0.35, 'vector-effect': 'non-scaling-stroke' }), line(`M${(s.n / s.of) * 200} 2 V20`, colour, 4, { 'vector-effect': 'non-scaling-stroke' })] : []))
+const day = (iso) => new Date(iso).toLocaleString([], { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
+const likely = (s) => (s.of ? `probably ${Math.round(s.low * 100)}% to ${Math.round(s.high * 100)}%` : '')
+const EVAL_GROUPS = [['missed', 'Missed: broken changes that Codex approved', 'wrong'], ['alarm', 'False alarms: good changes that Codex blocked', 'wrong'],
+  ['elsewhere', 'Blocked, but not at the planted bug', ''], ['no_answer', 'No usable answer', ''], ['right', 'Judged right', 'fine']]
+function showEvals() {
+  const key = JSON.stringify([evals, result, chosen === EVALS])
+  if (key === evalsKey) return
+  evalsKey = key
+  const last = evals[0], going = evals.find((e) => e.running)
+  redraw($('eval-link'), make('button', { class: 'run', type: 'button', 'data-key': EVALS, 'aria-current': String(chosen === EVALS), onclick: () => choose(EVALS) },
+    make('b', {}, 'Evals'), make('span', { class: going ? 'you' : '' }, going ? `${going.done} of ${going.planned} reviews done` : last ? `Caught ${last.caught.n} of ${last.caught.of} bugs` : 'Not measured yet')))
+  if (chosen !== EVALS) return
+  const open = $('evals').querySelector('details')?.open, e = result
+  if (!e) return redraw($('evals'), make('h1', {}, 'How good is the reviewer?'), make('p', { class: 'quiet' }, evals.length ? 'Reading the result' : 'Nobody has measured it yet. This gives Codex 24 changes whose right answer is known, on your Codex plan:'),
+    !evals.length && make('p', {}, make('code', {}, 'roastloop eval '), copy('roastloop eval', 'Copy')))
+  const measure = (name, s, colour, note) => make('div', {}, make('span', {}, name), make('b', {}, s.of ? `${s.n} of ${s.of}` : 'none yet'), range(s, colour), make('small', { class: 'quiet' }, [note, likely(s)].filter(Boolean).join(', ')))
+  const others = evals.filter((x) => x.cases !== e.cases).length
+  redraw($('evals'), make('h1', {}, e.running ? 'Codex is being measured' : e.caught.of ? `Codex caught ${e.caught.n} of ${e.caught.of} planted bugs` : 'No review was finished'),
+    make('p', { class: 'quiet' }, `${e.model}, ${e.effort} effort, ${day(e.at)}, ${e.tokens.toLocaleString()} tokens`),
+    e.running && make('div', { class: 'progress', role: 'status' }, make('meter', { min: 0, max: e.planned, value: e.done, 'aria-label': 'Reviews done' }), make('span', {}, `${e.done} of ${e.planned} reviews`)),
+    !e.running && e.done < e.planned && make('p', { class: 'quiet' }, `It ended after ${e.done} of ${e.planned} reviews.`),
+    make('div', { class: 'measures' }, measure('Broken changes caught', e.caught, 'go', 'more is better'), measure('Caught for the right reason', e.right_place, 'go', ''), measure('Good changes blocked', e.false_alarms, 'stop', 'fewer is better')),
+    evals.length > 1 && make('h2', {}, 'Side by side'),
+    evals.length > 1 && make('div', { class: 'compare' }, ...evals.map((x) => make('button', { class: 'result', type: 'button', 'data-key': x.id, 'aria-current': String(x.id === e.id), onclick: () => { picked = x.id; result = null; update() } },
+      make('span', {}, make('b', {}, `${x.model}, ${x.effort}`), make('small', {}, day(x.at) + (x.running ? ', running' : '') + (x.cases !== e.cases ? ', other cases' : ''))),
+      ...[['Caught', x.caught, 'go'], ['Wrongly blocked', x.false_alarms, 'stop']].map(([name, s, colour]) => make('span', {}, `${name} ${s.n} of ${s.of}`, range(s, colour))),
+      make('small', {}, `${x.done} reviews`)))),
+    others > 0 && make('p', { class: 'quiet' }, 'Results marked "other cases" had different changes or instructions, so their numbers cannot be compared with this one.'),
+    e.caught.of + e.false_alarms.of < 40 && make('p', { class: 'quiet' }, 'With this few reviews, a difference of one or two says nothing. The pale bar shows where the true value probably is.'),
+    ...EVAL_GROUPS.map(([id, title, mood]) => {
+      const rows = e.reviews.filter((r) => r.group === id)
+      if (!rows.length) return false
+      const list = rows.map(showVerdict)
+      if (id !== 'right') return make('section', {}, make('h2', { class: mood }, `${title} (${rows.length})`), ...list)
+      const more = make('details', {}, make('summary', {}, `${title} (${rows.length})`), ...list)
+      more.open = !!open
+      return more
+    }).filter(Boolean))
+}
+function showVerdict(r) {
+  const blocking = r.findings.filter((f) => f.severity === 'blocking'), minor = r.findings.length - blocking.length
+  return make('article', { class: 'verdict' }, make('h4', {}, `${r.case.replaceAll('-', ' ')} (${r.kind}, ${r.version === 'bad' ? 'with the bug' : 'done right'})`),
+    r.planted && make('p', { class: 'planted' }, 'Planted: ', make('code', {}, r.planted)), r.error && make('p', {}, r.error),
+    ...blocking.map((f) => make('div', { class: 'said Codex' }, make('b', {}, `Codex: ${f.title}`), `${f.detail} `, f.file && make('code', {}, `${f.file}:${f.line}`))),
+    !r.error && !blocking.length && make('p', { class: 'quiet' }, minor ? `Codex approved it, with ${minor} minor remark${minor === 1 ? '' : 's'}: ${r.findings.map((f) => f.title).join('; ')}` : 'Codex approved it and said nothing.'))
 }
 
 function show() {
@@ -387,7 +441,7 @@ document.querySelector('[role=tablist]').onkeydown = (e) => {
   if (step) { tab = TABS[(TABS.indexOf(tab) + step + TABS.length) % TABS.length]; showPanel(); $(`tab-${tab}`).focus() }
 }
 
-const message = (title, ...lines) => { $('main').hidden = $('lists').hidden = true; $('empty').hidden = false; $('empty').replaceChildren(make('h1', {}, title), ...lines.map((l) => make('p', {}, l))) }
+const message = (title, ...lines) => { $('main').hidden = $('lists').hidden = $('evals').hidden = true; $('empty').hidden = false; $('empty').replaceChildren(make('h1', {}, title), ...lines.map((l) => make('p', {}, l))) }
 function choose(id) { if (id === chosen) return; stopPlaying(); chosen = id; moment = -1; place = null; before = null; told = -1; run = null; change = null; seen = ''; update() }
 
 let told = -1, seen = '', seenRuns = '', busy = false
@@ -395,13 +449,22 @@ async function update() {
   if (busy) return
   busy = true
   try {
-    ;[runs, lists] = await Promise.all([get('/api/runs'), get('/api/lists')])
+    ;[runs, lists, evals] = await Promise.all([get('/api/runs'), get('/api/lists'), get('/api/evals')])
     if (chosen === LISTS && !lists.length) chosen = ''
-    if (!runs.length && lists.length) chosen = LISTS
+    if (!runs.length && lists.length && chosen !== EVALS) chosen = LISTS
+    if (!evals.some((e) => e.id === picked)) picked = ''
+    if (chosen === EVALS && evals.length) {
+      const wanted = picked || evals[0].id, row = evals.find((e) => e.id === wanted)
+      if (result?.id !== wanted || result.running || row.running) {
+        const got = await get(`/api/eval?id=${encodeURIComponent(wanted)}`)
+        if (chosen === EVALS && wanted === (picked || evals[0].id)) result = got
+      }
+    } else result = null
     showLists()
-    if (chosen === LISTS) {
-      document.title = 'To-do list'
-      $('lists').hidden = false; $('main').hidden = $('empty').hidden = true
+    showEvals()
+    if (chosen === LISTS || chosen === EVALS) {
+      document.title = chosen === LISTS ? 'To-do list' : 'Evals'
+      $('lists').hidden = chosen !== LISTS; $('evals').hidden = chosen !== EVALS; $('main').hidden = $('empty').hidden = true
       const list = JSON.stringify([runs, chosen])
       if (list !== seenRuns) { seenRuns = list; showRuns() }
     } else if (!runs.length) message('No runs yet', 'Start one in a terminal and it appears here:', make('code', {}, 'roastloop start <project> --ask "..." --done "..."'), 'Or let it look for work first:', make('code', {}, 'roastloop suggest <project>'))
@@ -410,14 +473,14 @@ async function update() {
       const wanted = chosen, got = await get(`/api/run?id=${encodeURIComponent(wanted)}`)
       if (wanted === chosen) {
         run = got
-        $('main').hidden = false; $('empty').hidden = $('lists').hidden = true
+        $('main').hidden = false; $('empty').hidden = $('lists').hidden = $('evals').hidden = true
         const now = JSON.stringify(got), list = JSON.stringify([runs, chosen])
         if (list !== seenRuns) { seenRuns = list; showRuns() }
         if (now !== seen) { seen = now; showStory(); showSheet(); showChoices(); showPanel(); show() }
       }
     }
   } catch (e) {
-    seen = seenRuns = listsKey = ''
+    seen = seenRuns = listsKey = evalsKey = ''
     message('The board has lost its connection', e instanceof TypeError ? (PHONE ? 'Check that Tailscale is on here, and that roastloop board --phone is running on your computer. This page then goes on by itself.' : 'Start it again with roastloop board, then open the address it prints.') : e.message)
   } finally { busy = false }
 }
