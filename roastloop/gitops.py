@@ -148,6 +148,41 @@ class Workspace:
         except GitError:
             return None
 
+    def _tree(self, start: str, change) -> str:
+        """The id of a changed copy of `start`. Neither the branch nor the workspace is touched."""
+        index = self.git_dir / "variant-index"
+        env = _env(GIT_INDEX_FILE=str(index))
+        try:
+            self.git("read-tree", start, env=env)
+            change(env)
+            return self.git("write-tree", env=env).strip()
+        finally:
+            index.unlink(missing_ok=True)
+
+    def with_old(self, head: str, base: str, paths: list[str]) -> str:
+        """`head`, with these files as they were in `base`."""
+        def change(env):
+            for path in paths:
+                old = self.git("ls-tree", "-z", base, "--", path).split("\0")[0]
+                if old:
+                    mode, _, blob = old.split("\t")[0].split()
+                    self.git("update-index", "--add", "--cacheinfo", f"{mode},{blob},{path}", env=env)
+                else:
+                    self.git("update-index", "--force-remove", "--", path, env=env)
+        return self._tree(head, change)
+
+    def without(self, head: str, path: str, start: int, count: int, old: list[str]) -> str:
+        """`head`, where `count` lines of this file from line `start` on are the `old` ones again."""
+        lines = (self.show(head, path) or "").split("\n")
+        lines[start - 1:start - 1 + count] = old
+        file = self.git_dir / "piece"
+        with open(file, "w", encoding="utf-8", newline="") as f:
+            f.write("\n".join(lines))
+        blob = self.git("hash-object", "-w", "--no-filters", str(file)).strip()
+        file.unlink()
+        mode = self.git("ls-tree", "-z", head, "--", path).split()[0]
+        return self._tree(head, lambda env: self.git("update-index", "--add", "--cacheinfo", f"{mode},{blob},{path}", env=env))
+
     def export(self, commit: str, dest: Path) -> None:
         """Exactly what is in `commit`, with no .git: what the tests run on."""
         dest.mkdir(parents=True)

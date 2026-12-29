@@ -1,10 +1,11 @@
 """The referee: plain code that moves a run from one stage to the next. It is the project manager, and not an AI.
 
-baseline -> design -> design_review -> build -> verify -> review -> ready for your approval
-                ^___________|           ^________|________|
+baseline -> design -> design_review -> tests -> build -> verify -> review -> ready for your approval
+                ^___________|                    ^________|________|
 
 Rules it enforces, whatever an agent says:
 - An approval from Codex counts only when no blocking finding is open on exactly the commit that was tested.
+- The tests come first, are seen to fail, and must fail without the change (see tdd.py).
 - Claude never commits. The referee does, after checking which files were touched.
 - A finding that Claude disputes and Codex keeps open goes to you, not into another round.
 """
@@ -13,7 +14,7 @@ import secrets
 from datetime import datetime
 from pathlib import Path
 
-from . import agents, gitops, leaks, private, report, schema, verify
+from . import agents, gitops, leaks, private, report, schema, tdd, verify
 from .config import Limits, Project
 from .gitops import GitError, Workspace
 from .process import Stopped
@@ -67,7 +68,7 @@ def create_run(project: Project, brief: str) -> Run:
     _own_context(project)               # a missing file is said before there is a run
     run_id = f"{datetime.now():%Y%m%d-%H%M%S}-{slug(title)}-{secrets.token_hex(2)}"
     run = Run.create(home() / "runs" / project.name / run_id, {
-        "id": run_id, "title": title, "created": now(), "author": gitops.owner(project.repo), "project": project.to_dict(),
+        "id": run_id, "title": title, "created": now("microseconds"), "author": gitops.owner(project.repo), "project": project.to_dict(),
         "status": "running", "stage": "baseline", "reason": "", "reason_code": "",
         "base": commit, "head": commit, "branch": f"roastloop/{run_id}",
         "verified": None, "reviewed": None, "steps": 0, "calls": 0, "usd": 0.0, "tokens": 0,
@@ -170,13 +171,45 @@ class Controller:
         self.say("- Design review: Codex checks the plan")
         self._review_with("design-review", "design_reviewer", "design", [("The design", _bullets(self.s["design"]))])
         if not self._open("design"):
-            self._go("build")
+            self._go(tdd.first_step(self.s))
             return
         self._stop_on_stalemate("design")
         if self.s["design_rounds"] >= self.project.limits.design_rounds:
             raise Pause("needs_you", "the design still has blocking findings after the last allowed round", "rounds")
         self.s["design_rounds"] += 1
         self._go("design")
+
+    def _tests(self) -> None:
+        self.say("- Tests first: Claude writes them, and they must fail")
+        sections = [("The approved design", _bullets(self.s["design"]))]
+        if self.s.get("test_note"):
+            sections.append(("Your last tests could not be used", self.s["test_note"]))
+        self.ws.reset(self.s["head"])
+        value = self._ask("tests", "claude", "test_writer", sections, "build", edit=True)
+        other = [] if self.ws.nested_git() else [c.path for c in self.ws.stage() if not gitops.matches(c.path, self.project.tests)]
+        if other and not gitops.forbidden([gitops.Change(p, "M", "", 0) for p in other], self.project):
+            self.ws.reset(self.s["head"])
+            return self._tests_again(f"only test files may change in this step, and you touched {', '.join(other[:5])}")
+        commit = self._commit(value["summary"], False, "tests")
+        if not commit:
+            return self._tests_again("there is no new test")
+        step = self.run.new_step("red")
+        result = verify.run(self.project, self.ws, commit, step, self.run.stop_requested)
+        (step / "log.txt").write_text(result["log"] + "\n", encoding="utf-8")
+        self.run.record_file(step / "log.txt")
+        endless = any(c["timed_out"] for c in result["checks"])
+        self.run.event("red", step=step.name, ok=not result["ok"] and not endless, commit=commit)
+        if result["ok"] or endless:
+            self.ws.reset(self.s["head"])
+            return self._tests_again("the tests do not come to an end" if endless else "the new tests already pass on today's code, so they prove nothing about the change")
+        self.s.update(head=commit, tests_commit=commit, red_log=result["log"], test_note="")
+        self._go("build")
+
+    def _tests_again(self, why: str) -> None:
+        self.say(f"  not usable: {why}")
+        self.s.update(test_note=why, test_tries=self.s.get("test_tries", 0) + 1)
+        if self.s["test_tries"] >= 2:
+            raise Pause("needs_you", f"Claude could not write tests that fail today: {why}", "tests")
 
     def _build(self) -> None:
         todo = self._open("code")
@@ -187,8 +220,10 @@ class Controller:
         sections = [("The approved design", _bullets(self.s["design"]))]
         if self.s["head"] != self.s["base"]:
             sections.append(("The change so far", _fence(self.ws.diff(self.s["base"], self.s["head"]), "diff")))
+        if self.s["head"] == self.s.get("tests_commit"):
+            sections.append(("These tests were written first and fail today: make them pass", _fence(self.s["red_log"])))
         if failed:
-            sections.append(("The tests failed on your last change", _fence(failed)))
+            sections.append(("Your last change did not get through the tests", _fence(failed)))
         if todo:
             sections.append(("Review findings to answer", self._findings_text(todo)))
         self.ws.reset(self.s["head"])
@@ -211,14 +246,40 @@ class Controller:
             return
         self.say(f"- Verify: running the tests on {self.s['head'][:8]}")
         result = self._run_checks("verify")
-        if result["ok"]:
+        weak = self._prove() if result["ok"] else ""
+        if result["ok"] and not weak:
             self.s.update(verified=self.s["head"], test_log="")
             self._go("review")
             return
-        self.say("  tests failed")
-        self.s["test_log"] = result["log"]
+        self.say(f"  {weak or 'tests failed'}")
+        self.s["test_log"] = weak or result["log"]
         self._go("build")
         self._use_fix_round("the tests still fail after the last allowed fix")
+
+    def _prove(self) -> str:
+        """Are these tests worth something? Returns what is wrong, or ''. What no test notices is kept for the review."""
+        project, base, head, stop = self.project, self.s["base"], self.s["head"], self.run.stop_requested
+        self.s.update(unnoticed=None)
+        changes = self.ws.changes(base, head)
+        if not project.tdd.first or not any(tdd.is_code(c.path, project) for c in changes):
+            return ""
+        if any(t.strip() for t in self.s["design"]["tests"]):
+            if not any(gitops.matches(c.path, project.tests) for c in changes):
+                return "The plan names tests, but the change has no new or changed test. Add tests that fail without the change."
+            first = self.s.get("tests_commit")
+            if not first or any(gitops.matches(c.path, project.tests) for c in self.ws.changes(first, head)):     # else it was seen to fail already
+                self.say("  passed. Do they also fail without the change?")
+                red = tdd.fails_without(project, self.ws, base, head, self.run.new_step("red"), stop)
+                self.run.event("red", ok=red, commit=head)
+                if not red:
+                    return "All tests pass, but they also pass when the change is taken out, so they prove nothing about it. Add tests that fail without the change."
+        if project.tdd.places:
+            self.say("  taking the change out again, place by place")
+            found = tdd.unnoticed(project, self.ws, base, head, self.run.new_step("places"), stop)
+            self.s["unnoticed"] = found
+            self.run.event("places", tried=found["tried"], left=found["left"], unnoticed=[f"{p['file']}:{p['line']}" for p in found["places"]], commit=head)
+            self.say(f"  {found['tried'] - len(found['places'])} of {found['tried']} changed places are held by a test")
+        return ""
 
     def _review(self) -> None:
         self.say(f"- Review: Codex reviews {self.s['head'][:8]}")
@@ -230,7 +291,7 @@ class Controller:
         self._review_with("review", "reviewer", "code", [
             ("The design", _bullets(self.s["design"])), ("What the developer says", self.s["summary"]),
             ("Files touched", "\n".join(notes)),
-            ("Test result from the referee", f"All checks passed on commit {self.s['verified']}."),
+            ("Test result from the referee", f"All checks passed on commit {self.s['verified']}." + _held(self.s.get("unnoticed"))),
             ("The change", _fence(self.ws.diff(self.s["base"], self.s["head"]), "diff"))])
         self.s["reviewed"] = self.s["head"]
         if not self._open("code"):
@@ -262,7 +323,7 @@ class Controller:
         self.run.event("checks", step=step.name, ok=result["ok"], commit=result["commit"], checks=result["checks"])
         return result
 
-    def _commit(self, summary: str, fixing: bool) -> str | None:
+    def _commit(self, summary: str, fixing: bool, step_name: str = "") -> str | None:
         """Check what was touched, then commit it. Returns None when nothing changed."""
         nested = self.ws.nested_git()
         changes = [] if nested else self.ws.stage()
@@ -280,13 +341,14 @@ class Controller:
             self.ws.reset(self.s["head"])
             self.run.event("secret_refused", problems=found)
             raise Pause("needs_you", "the change seems to add a secret, so it was thrown away: " + "; ".join(found[:10]), "secret")
-        title = ("Fix: " if fixing else "") + self.s["title"]
+        step_name = step_name or ("fix" if fixing else "build")
+        title = {"fix": "Fix: ", "tests": "Tests first: "}.get(step_name, "") + self.s["title"]
         commit = self.ws.commit(f"{title}\n\n{summary}\n\nroastloop run {self.s['id']}",
                                 self.s.get("author") or gitops.owner(self.project.repo))
-        step = self.run.folder / "steps" / f"{self.s['steps']:02d}-{'fix' if fixing else 'build'}" / "change.diff"
+        step = self.run.folder / "steps" / f"{self.s['steps']:02d}-{step_name}" / "change.diff"
         step.write_text(self.ws.diff(self.s["head"], commit), encoding="utf-8")
         self.run.record_file(step)
-        self.run.event("commit", commit=commit, parent=self.s["head"], files=[c.path for c in changes])
+        self.run.event("commit", commit=commit, parent=self.s["head"], files=[c.path for c in changes], what=step_name)
         return commit
 
     def _ask(self, name: str, who: str, role: str, sections: list, schema_name: str, edit=False, check=None) -> dict:
@@ -529,8 +591,10 @@ def _continue(run: Run, count: bool = False) -> None:
     if why in ("calls", "budget", "size"):
         pass                                    # the stage that was about to run is still the right one
     elif s["stage"] in ("design", "design_review"):
-        s["stage"] = "design" if pending("design") else "build"
+        s["stage"] = "design" if pending("design") else tdd.first_step(s)
         s["design_rounds"] += count and why == "rounds"
+    elif s["stage"] == "tests":
+        s["test_tries"] = min(s.get("test_tries", 0), 1)            # one more try
     elif pending("code") or s["test_log"] or why in ("no_change", "forbidden", "secret"):
         s["stage"] = "build"
         s["fix_rounds"] += count and why == "rounds"
@@ -540,6 +604,16 @@ def _continue(run: Run, count: bool = False) -> None:
 
 
 _KIND = {"A": "added", "M": "changed", "D": "deleted", "T": "type changed"}
+
+
+def _held(found: dict | None) -> str:
+    """What came of taking the change out again, for the reviewer."""
+    if not found or not found["tried"]:
+        return ""
+    text = f"\n\nIt then took {found['tried']} changed places out again, one at a time" + (f" ({found['left']} more were not tried)" if found["left"] else "") + "."
+    if not found["places"]:
+        return text + " Each time a test failed, as it should."
+    return text + " For these, no test failed:\n\n" + "\n".join(f"- `{p['file']}` line {p['line']}: `{p['text']}`" for p in found["places"])
 
 
 def _fence(text: str, lang: str = "") -> str:

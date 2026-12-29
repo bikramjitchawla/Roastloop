@@ -8,6 +8,7 @@ pass on both, as they would in a real run. Which of the two is wrong is proven b
 - Codex gets the same prompt, sandbox and settings as in a real run, because the loop's own review step is what runs.
 - It can read neither the answers nor earlier results, and every review starts in a new folder.
 """
+import fcntl
 import hashlib
 import json
 import math
@@ -173,20 +174,54 @@ def run_eval(codex: Codex, cases: list[Case], trials: int, max_reviews: int, min
     out = {"at": store.now(), "model": codex.model, "effort": codex.effort, "cases": fingerprint(cases), "trials": trials, "planned": planned, "results": []}
     path = folder / f"{out['at'].replace(':', '')}.json"
     failed = 0
+    save = lambda: write_atomic(path, json.dumps({**out, "score": score(out["results"])}, indent=2, ensure_ascii=False))
+    save()                                  # the board can show it from the start
+    alive = open(path.with_suffix(".lock"), "w")
+    fcntl.flock(alive, fcntl.LOCK_EX)       # held for as long as this works: see `running`
     try:
         for i, (case, version) in enumerate(todo, 1):
             say(f"- Review {i} of {len(todo)}")          # not which one: you may be looking over its shoulder
             r = review(case, version, codex, hidden, minutes)
             out["results"].append(r)
             out["score"] = score(out["results"])
-            write_atomic(path, json.dumps(out, indent=2, ensure_ascii=False))
+            save()
             failed = failed + 1 if r["error"] else 0
             if failed == 2:
                 say(f"- Stopped: Codex gave no usable answer twice in a row ({report.clean(r['error'])[:200]})")
                 break
     except (KeyboardInterrupt, Stopped):
         say("\n- Stopped by you. What is done is saved")
+    finally:
+        path.with_suffix(".lock").unlink(missing_ok=True)
+        alive.close()
+        if not out["results"]:
+            path.unlink(missing_ok=True)
     out["path"] = str(path)
+    return out
+
+
+def running(path: Path) -> bool:
+    """Is somebody still working on this result? A short look that cannot disturb it, and that a crash cannot fool."""
+    try:
+        with open(path.with_suffix(".lock")) as f:
+            fcntl.flock(f, fcntl.LOCK_SH | fcntl.LOCK_NB)
+            return False
+    except BlockingIOError:
+        return True
+    except OSError:
+        return False
+
+
+def results() -> list[dict]:
+    """All results, newest first, each with its `id` and whether it is still being worked on."""
+    out = []
+    for path in sorted(results_folder().glob("*.json"), reverse=True):
+        try:
+            o = json.loads(path.read_text(encoding="utf-8"))
+            o["score"]["caught"]["n"]
+            out.append({**o, "id": path.stem, "running": running(path)})
+        except (OSError, ValueError, KeyError, TypeError):
+            continue
     return out
 
 
@@ -221,14 +256,10 @@ def text(out: dict) -> str:
 
 def history() -> str:
     rows = []
-    for path in sorted(results_folder().glob("*.json")):
-        try:
-            o = json.loads(path.read_text(encoding="utf-8"))
-            s = o["score"]
-            rows.append(f"- {o['at'][:16].replace('T', ' ')}  {o['model'] or 'default'} ({o['effort'] or 'default'})  caught {s['caught']['n']}/{s['caught']['of']}, "
-                        f"false alarms {s['false_alarms']['n']}/{s['false_alarms']['of']}, {s['tokens']:,} tokens  [cases {o['cases']}]")
-        except (OSError, ValueError, KeyError):
-            continue
+    for o in results()[::-1]:
+        s = o["score"]
+        rows.append(f"- {o['at'][:16].replace('T', ' ')}  {o['model'] or 'default'} ({o['effort'] or 'default'})  caught {s['caught']['n']}/{s['caught']['of']}, "
+                    f"false alarms {s['false_alarms']['n']}/{s['false_alarms']['of']}, {s['tokens']:,} tokens  [cases {o['cases']}]" + ("  still running" if o["running"] else ""))
     return report.clean("\n".join([*rows, "- Compare only lines with the same cases."] if rows else ["- No results yet"]))
 
 

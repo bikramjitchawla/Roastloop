@@ -48,6 +48,8 @@ def next_steps(run) -> list[str]:
                 "disagree": [f"Side with Codex: `roastloop rule {i} <finding> fix --note \"...\"`",
                              f"Side with Claude: `roastloop rule {i} <finding> drop --note \"...\"`"],
                 "calls": [f"Allow more: `roastloop extend {i} --calls 6`"],
+                "tests": [f"Give guidance and one more try: `roastloop answer {i} \"...\"`",
+                          "If this cannot be tested, turn it down and set `first = false` under `[tdd]` in the project file for the next run"],
                 "budget": [f"Allow more: `roastloop extend {i} --usd 5`"],
                 "size": [f"Accept the size: `roastloop extend {i} --lines 300`"],
                 "rounds": [f"Give guidance and one more try: `roastloop answer {i} \"...\"`",
@@ -58,13 +60,22 @@ def next_steps(run) -> list[str]:
     return []
 
 
+def held(s: dict) -> list[str]:
+    """How much of the change a test would notice if it went missing."""
+    found = s.get("unnoticed")
+    if not found or not found["tried"]:
+        return []
+    return [f"- **Held by a test:** {found['tried'] - len(found['places'])} of {found['tried']} changed places" + (f" ({found['left']} not tried)" if found["left"] else ""),
+            *[f"  - No test notices `{p['file']}:{p['line']}`: `{p['text']}`" for p in found["places"]]]
+
+
 def text(run, ws) -> str:
     s, f = run.state, flags(run, ws)
     out = [f"# {s['title']}", "", f"- **Run:** {s['id']}", f"- **Status:** {s['status'].replace('_', ' ')}" + (f" ({s['reason']})" if s["reason"] else ""),
            f"- **Commit:** {s['head']}" + (" (no change yet)" if s["head"] == s["base"] else ""), f"- **Based on:** {s['base']}"]
     if s["head"] != s["base"]:
         good = lambda key: "yes, this commit" if s[key] == s["head"] else "not this commit"
-        out += [f"- **Tests passed:** {good('verified')}", f"- **Codex reviewed:** {good('reviewed')}"]
+        out += [f"- **Tests passed:** {good('verified')}", *held(s), f"- **Codex reviewed:** {good('reviewed')}"]
     out += [f"- **Used:** {s['calls']} agent calls, about ${s['usd']:.2f} for Claude, {s['tokens']:,} tokens for Codex"]
     if f["changes"]:
         out += ["", "## Files", ""]

@@ -42,15 +42,18 @@ def finding(title: str, detail: str, evidence: str, severity="blocking", file="s
     return {"severity": severity, "file": file, "line": line, "title": title, "detail": detail, "evidence": evidence}
 
 
-def scenario() -> dict:
+def scenario(first: bool = False) -> dict:
+    """`first`: the tests are written in a step of their own, before the change."""
     design = {"problem": "average([]) raises ZeroDivisionError", "cause": "stats.py line 3 divides by len(numbers), which is 0",
               "approach": "Return 0.0 early when there are no numbers", "files": ["stats.py"],
               "tests": ["test_stats.py: an empty list gives 0.0"], "risks": ["Callers can no longer tell an empty list from a true average of 0"],
               "out_of_scope": [], "questions": [], "responses": []}
+    tests = [{"write": {"test_stats.py": NEW_TEST}, "usd": 0.08, "answer": {"summary": "A test that an empty list gives 0.0.", "responses": []}}] if first else []
     return {
         "claude": [
             {"answer": design, "usd": 0.11},
-            {"write": {"stats.py": FIRST, "test_stats.py": NEW_TEST}, "usd": 0.16,
+            *tests,
+            {"write": {"stats.py": FIRST, **({} if first else {"test_stats.py": NEW_TEST})}, "usd": 0.16,
              "answer": {"summary": "Returns 0.0 for an empty list, with a test.", "responses": []}},
             {"write": {"stats.py": SECOND, "test_stats.py": NEW_TEST + "        self.assertEqual(average(()), 0.0)\n"}, "usd": 0.09,
              "answer": {"summary": "Covers every empty sequence, not only lists.", "responses": [
@@ -77,6 +80,8 @@ def project(folder: Path, steps: dict, files: dict, settings: str = "") -> Path:
     (folder / "scenario.json").write_text(json.dumps(steps))
     stand_in = lambda who: json.dumps([sys.executable, fake_agent.__file__, str(folder / "scenario.json"), who])
     path = folder / "project.toml"
+    if "[tdd]" not in settings:
+        settings += "\n[tdd]\nfirst = false\n"
     path.write_text(f'name = "demo"\nrepo = {json.dumps(str(repo))}\ntests = ["test_*.py"]\n{settings}\n'
                     f'[claude]\ncommand = {stand_in("claude")}\n[codex]\ncommand = {stand_in("codex")}\n'
                     f'[verify]\nisolation = "none"\ncommands = [[{json.dumps(sys.executable)}, "-m", "unittest", "-q"]]\n')
@@ -86,4 +91,4 @@ def project(folder: Path, steps: dict, files: dict, settings: str = "") -> Path:
 def prepare(steps=None):
     folder = Path(tempfile.mkdtemp(prefix="roastloop-demo-"))
     print("- Demo: stand-in agents with fixed answers. The git commits, test runs and checks are real.")
-    return controller.create_run(load(project(folder, steps or scenario(), {"stats.py": CODE, "test_stats.py": TEST})), BRIEF)
+    return controller.create_run(load(project(folder, steps or scenario(True), {"stats.py": CODE, "test_stats.py": TEST}, "[tdd]\nfirst = true")), BRIEF)

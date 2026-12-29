@@ -122,3 +122,37 @@ def test_your_own_cases_are_checked(tmp_path, capsys):
     shutil.copy(tmp_path / "mine/order-fee/good/fees.py", tmp_path / "mine/order-fee/bad/fees.py")
     assert cli.main(["eval", "--check", "--cases", str(tmp_path / "mine")]) == 2         # the planted line is gone
     assert cli.main(["eval", "--check", "--cases", str(tmp_path / "none")]) == 2
+
+
+# ---- on the board --------------------------------------------------------------------------------------------------
+def test_the_board_shows_what_was_missed_first(run):
+    from roastloop import board
+    out = run("wrong place", most=100)
+    (row,) = board.evals()
+    assert row["caught"]["n"] == 12 and row["done"] == row["planned"] == 24 and not row["running"]
+    detail = board.eval_detail(row["id"])
+    assert [r["group"] for r in detail["reviews"]] == ["elsewhere"] * 12 + ["right"] * 12 and detail["reviews"][0]["planted"]
+    run("blind")
+    detail = board.eval_detail(board.evals()[0]["id"])
+    assert detail["reviews"][0]["group"] == "missed" and all(not r["planted"] for r in detail["reviews"] if r["version"] == "good")
+    assert board.eval_detail("../" + row["id"]) is None and out["path"].endswith(row["id"] + ".json")
+
+
+def test_a_running_eval_is_seen_and_a_crashed_one_is_not_taken_for_one(run, monkeypatch):
+    from roastloop import board
+    seen, real = [], review_eval.review
+    monkeypatch.setattr(review_eval, "review", lambda *a: seen.append(board.evals()) or real(*a))
+    run("good", most=3)
+    assert [(r["done"], r["planned"], r["running"]) for (r,) in seen] == [(0, 24, True), (1, 24, True), (2, 24, True)]
+    assert not board.evals()[0]["running"]
+    path = review_eval.results_folder() / (board.evals()[0]["id"] + ".lock")
+    path.touch()                    # left behind by a crash: nobody holds it
+    assert not board.evals()[0]["running"]
+
+
+def test_an_eval_without_a_single_review_leaves_nothing(run, monkeypatch):
+    def stop(*a):
+        raise KeyboardInterrupt
+    monkeypatch.setattr(review_eval, "review", stop)
+    run("good")
+    assert list(review_eval.results_folder().iterdir()) == []

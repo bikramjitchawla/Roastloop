@@ -11,8 +11,8 @@ One complete, auditable loop for your own repositories: Claude builds, Codex rev
 A small framework for using two coding agents on your own repositories without handing over control. Early version: the loop works end to end with stand-in agents, and has had little use with the real ones yet.
 
 ```
-tests pass today? -> design (Claude) -> design review (Codex) -> build (Claude) -> tests (script) -> review (Codex) -> you
-                          ^___________________|                     ^__________________|__________________|
+tests pass today? -> design (Claude) -> design review (Codex) -> write the tests (Claude) -> build (Claude) -> tests (script) -> review (Codex) -> you
+                          ^___________________|                                                 ^__________________|__________________|
 ```
 
 ## Try it (free, no accounts)
@@ -113,6 +113,27 @@ runs_per_day = 5
 - **The day's budget** counts everything Claude does for this project that day, also what you start by hand. A task gets at most what the day has left. Codex reports no dollars, so `runs_per_day` is what limits it.
 - **`avoid` is a request to both agents,** not a lock. Files that must not change belong in `forbidden`.
 
+## Tests first
+
+Every change of behaviour goes through this. The script checks each point itself:
+
+1. **Claude writes only the tests,** edge cases included. If it touches any other file, that step is thrown away.
+2. **They must fail** on today's code. If they pass, they prove nothing and go back. After two tries it asks you.
+3. **Claude builds the change,** and all tests must pass.
+4. **They must still fail without the change.** So weakening them later does not get through.
+5. **The change is taken out again, one place at a time.** If no test notices, that place is named to Codex, which has to judge it, and to you: "11 of 12 changed places are held by a test".
+
+```toml
+[tdd]
+first = true
+places = 12      # how many places are taken out. 0: none
+```
+
+- **Skipped** for changes to text (`.md`, `.rst`), and for tasks that only add tests.
+- **It costs** one more Claude call, and the tests run up to `places` more times. That part ends after `verify_minutes`.
+- **A place that is held is not proven right.** It only means that some test fails without it.
+- With more places than `places`, a sample from the whole change is taken, and the rest is counted as not tried.
+
 ## Choose the models
 
 | Step | Default | Effort |
@@ -191,6 +212,7 @@ roastloop eval --history
 - **The right answer is proven, not judged:** a hidden test passes on the good version and fails on the broken one.
 - **You get** how many broken changes were caught, how many for the right reason, how many good ones were blocked, and what was missed.
 - **It is the real review step** of the loop, with the same prompt and sandbox. Codex can read neither the answers nor earlier results.
+- **On the board,** "Evals" shows the progress of a running one, results side by side, and what Codex said about each change, with missed bugs and false alarms first.
 - **24 reviews give a rough picture.** The score comes with its range. Use `--trials 3 --max-reviews 72` for a better one.
 - **Your own cases** say more than these. Copy the shape of a folder in `roastloop/eval_cases/`, start from bugs that really got through, and run `roastloop eval --cases <folder>`.
 - The cases are small and public. A good score here does not prove that large changes are reviewed as well.
@@ -291,6 +313,7 @@ No agent can approve for you, and the board cannot either. Use an SSH app on the
 - `~/.roastloop/projects/<name>/`: settings, the context both agents share, and briefs
 - `roastloop/roles/`: what each role is told
 - `roastloop/controller.py`: the referee
+- `roastloop/tdd.py`: the proof that the tests are worth something
 - `roastloop/suggest.py`, `roastloop/todo.py`: finding work, and the to-do list
 - `roastloop/board.py`, `roastloop/board_page/`: the board
 - `roastloop/phone.py`, `roastloop/alerts.py`: the way in for your phone, and the messages to it
