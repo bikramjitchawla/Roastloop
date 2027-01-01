@@ -92,7 +92,7 @@ def add_roadmap(name: str, goal: str, commit: str, tasks: list[dict]) -> list[di
             raise RunError("this goal is already in the queue")
         return [_append(data, {**task, "goal_id": group, "goal": goal, "planned_at": commit,
                                "depends_on": [group + n - 1 for n in task["depends_on"]],
-                               "by": "planner"}, "todo") for task in tasks]
+                               "by": "planner", "goal_checks": []}, "todo") for task in tasks]
 
 
 def _append(data: dict, item: dict, state: str) -> dict:
@@ -214,6 +214,15 @@ def _finish(name: str, number: int, how: str) -> None:
         _item(data, number).update(state="done", note=how)
 
 
+def require_integrated(project, item, tip):
+    prior = store.find(item["run"])
+    approved = (prior.state.get("approval") or {}).get("commit")
+    if (prior.state["status"] != "approved" or not approved or approved != prior.state["head"]
+            or prior.audit() or not ship._has(project, approved, tip)):
+        raise RunError(f"missing approved commit for prerequisite {item['id']} on {project.base}")
+    return approved
+
+
 class Worker:
     """One project's list. `look` does at most one run and says what happened."""
 
@@ -255,11 +264,7 @@ class Worker:
                 previous = _item(data, number)
                 if previous["state"] != "done" or previous["note"] not in ("approved", "pushed", "deployed"):
                     raise RunError(f"task {item['id']} needs completed prerequisite {number}")
-                prior = store.find(previous["run"])
-                approved = (prior.state.get("approval") or {}).get("commit")
-                if (prior.state["status"] != "approved" or not approved or approved != prior.state["head"]
-                        or prior.audit() or not ship._has(self.project, approved, tip)):
-                    raise RunError(f"missing approved commit for prerequisite {number} on {self.project.base}")
+                require_integrated(self.project, previous, tip)
         rest, why = left(self.project)
         if why:
             return self._wait(f"tomorrow: {why}")
@@ -267,6 +272,12 @@ class Worker:
         task = Project.from_dict(self.project.to_dict())
         task.limits.claude_usd_total = round(min(task.limits.claude_usd_total, rest), 2)      # the day's budget holds inside a run too
         run = self.begin(task, brief(item))
+        if item.get("depth"):
+            with run.lock():
+                run.reload()
+                run.state["correction_files"] = item["files"]
+                run.event("correction", goal=item["goal_id"], parent=item["parent"], files=item["files"])
+                run.save()
         with change(name) as data:
             _item(data, item["id"]).update(state="doing", run=run.state["id"])
         return self._run(run)

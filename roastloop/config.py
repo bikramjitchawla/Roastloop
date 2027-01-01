@@ -97,6 +97,7 @@ class Work:
     """How much of the to-do list may be done in one day."""
     claude_usd_per_day: float = 10.0        # everything Claude does for this project counts, also what you start by hand
     runs_per_day: int = 5
+    goal_repairs: int = 2           # follow-up tasks per reviewed workspace goal
 
 
 @dataclass
@@ -161,6 +162,8 @@ class Project:
                                     ("work.claude_usd_per_day", self.work.claude_usd_per_day, (int, float))):
             if isinstance(value, bool) or not isinstance(value, kinds) or not 0 < value < float("inf"):
                 raise ConfigError(f"{where} must be a number above 0")
+        if type(self.work.goal_repairs) is not int or not 0 <= self.work.goal_repairs <= 5:
+            raise ConfigError("work.goal_repairs must be a whole number from 0 to 5")
         if type(self.tdd.first) is not bool or type(self.tdd.places) is not int or self.tdd.places < 0:
             raise ConfigError("tdd: `first` is true or false, and `places` is a whole number, 0 or more")
         s = self.ship

@@ -10,7 +10,7 @@ import threading
 import time
 import webbrowser
 
-from . import board, cli, config, gitops, report, roadmap, store, todo
+from . import board, cli, config, gitops, goals, report, roadmap, store, todo
 from .store import RunError
 
 
@@ -35,9 +35,11 @@ class Jobs:
 
     def snapshot(self):
         names = registered()
-        queues = {n: [{k: i.get(k) for k in ("id", "goal", "title", "state", "run", "note", "why", "files", "done", "review", "risk", "depends_on")}
-                      for i in todo.read(n)["items"] if i["state"] in ("todo", "doing")] for n in names}
-        return dict(queues=queues, active=self.active(), planning=self.planning and self.active(), project=self.name, message=self.message,
+        items = {n: todo.read(n)["items"] for n in names}
+        queues = {n: [{k: i.get(k) for k in ("id", "goal", "title", "state", "run", "note", "why", "files", "done", "review", "risk", "depends_on", "depth", "parent")}
+                      for i in items[n] if i["state"] in ("todo", "doing")] for n in names}
+        return dict(queues=queues, goals={n: goals.summary(items[n]) for n in names},
+                    active=self.active(), planning=self.planning and self.active(), project=self.name, message=self.message,
                     stopped=(store.home() / "STOP").exists())
 
     def command(self, data):
@@ -97,6 +99,16 @@ class Jobs:
                     if current and store.find(current["run"]).stop_requested():
                         raise RunError("run stopped. Resume it in your terminal")
                     if not current:
+                        if batch := goals.pending(items):
+                            if why := todo.left(project)[1]:
+                                self.say(f"Goal check pending until tomorrow: {why}")
+                                self.pause.wait(todo.WAIT)
+                                continue
+                            result = goals.Evaluation(project, batch, self.say, self.pause.is_set).run()
+                            if result["status"] == "needs review":
+                                self.say(result["reason"] + ". Inspect the goal checks.")
+                                return
+                            continue
                         pending = next((i for i in items if i["state"] == "todo"), None)
                         if pending and pending.get("goal_id") and any(
                                 i.get("goal_id") == pending["goal_id"] and i["note"] in ("failed", "rejected")

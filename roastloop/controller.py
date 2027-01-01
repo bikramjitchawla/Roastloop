@@ -364,6 +364,9 @@ class Controller:
         nested = self.ws.nested_git()
         changes = [] if nested else self.ws.stage()
         bad = [f"{n}: nested repositories are not allowed" for n in nested] + gitops.forbidden(changes, self.project)
+        if "correction_files" in self.s:
+            bad += [f"{c.path}: outside the reviewed correction" for c in changes
+                    if c.path not in self.s["correction_files"]]
         if bad:
             self.ws.reset(self.s["head"])
             self.run.event("change_refused", problems=bad)

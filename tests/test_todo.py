@@ -376,3 +376,99 @@ def test_unrelated_commit_does_not_satisfy_roadmap_dependency(bench):
     with pytest.raises(store.RunError, match="missing approved commit"):
         worker.look()
     assert len(store.runs()) == 1
+
+
+def integrated_goal(bench, settings=""):
+    from roastloop.roadmap import Planner
+    b = bench(settings=settings).ideas([roadmap_item(done=["Return zero for empty input"])], [check(1)]).a_run()
+    Planner(load(b.file), "Handle empty sequences and test negatives").run()
+    worker = b.look()
+    assert worker.look() == "worked"
+    first, = store.runs()
+    controller.approve(first, first.state["head"])
+    b.bring_in(first)
+    assert worker.look() == "worked"
+    return b
+
+
+def evidence(n, met=True, quote="if not numbers:"):
+    return {"id": n, "met": met, "file": "stats.py", "quote": quote,
+            "reason": "Handles empty sequences" if met else "No regression test for negative numbers"}
+
+
+@pytest.mark.parametrize("fixed", [True, False])
+def test_goal_check_and_correction_round_trip(bench, fixed):
+    from roastloop import goals
+    b = integrated_goal(bench)
+    fix = roadmap_item("Test negative values", kind="test", files=["test_stats.py"], done=["Mean of -1 and -3 is -2"])
+    b.answers([{"answer": {"ideas": [fix]}}], [{"answer": {"checks": [evidence(0, False), evidence(1)]}},
+                                             {"answer": {"checks": [check(1)]}}])
+    p = load(b.file)
+    goals.Evaluation(p, goals.pending(b.items())).run()
+    correction, = b.items("todo")
+    assert correction["depends_on"] == [1] and correction["parent"] == 1
+    assert correction["goal_id"] == 1 and correction["depth"] == 1
+    assert not goals.pending(b.items())
+    assert "No regression test" in b.prompts("claude")[-1]
+    steps = demo.scenario()
+    build = steps["claude"][1]
+    build["write"] = {"test_stats.py": demo.NEW_TEST + "        self.assertEqual(average(()), 0.0)\n        self.assertEqual(average([-1, -3]), -2)\n"}
+    b.answers(steps["claude"][:2], [steps["codex"][0], steps["codex"][0],
+                                  {"answer": {"checks": [evidence(0, fixed), evidence(1), evidence(2)]}}])
+    worker = b.look()
+    worker.look()
+    second = store.find(b.items("doing")[0]["run"])
+    assert second.state["status"] == "ready"
+    controller.approve(second, second.state["head"])
+    b.bring_in(second)
+    worker.look()
+    goals.Evaluation(p, goals.pending(b.items())).run()
+    assert goals.pending(b.items()) is None
+    history = b.items()[0]["goal_checks"]
+    assert [x["status"] for x in history] == ["correction", "verified" if fixed else "needs review"]
+    assert not b.items("todo")
+    if not fixed:
+        assert "same acceptance" in history[-1]["reason"]
+    assert history[-1]["commit"] == second.state["head"]
+
+
+def test_goal_limit_records_gaps_without_scheduling(bench):
+    from roastloop import goals
+    b = integrated_goal(bench, "[work]\ngoal_repairs = 0")
+    b.answers(codex=[{"answer": {"checks": [evidence(0, False), evidence(1)]}}])
+    goals.Evaluation(load(b.file), goals.pending(b.items())).run()
+    assert b.items()[0]["goal_checks"][-1]["status"] == "needs review"
+    assert not b.items("todo") and not goals.pending(b.items())
+
+
+def test_workspace_automatically_checks_integrated_goal_once(bench):
+    from roastloop import goals, workspace
+    b = integrated_goal(bench)
+    b.answers(codex=[{"answer": {"checks": [evidence(0), evidence(1)]}}])
+    jobs = workspace.Jobs()
+    jobs.run(load(b.file))
+    assert goals.summary(b.items())[0]["status"] == "verified", jobs.message
+    count = len(b.prompts("codex"))
+    jobs.run(load(b.file))
+    assert len(b.prompts("codex")) == count
+
+
+@pytest.mark.parametrize("checks", [[evidence(0)], [evidence(1), evidence(1)],
+                                    [evidence(0, quote="not in this file"), evidence(1)]])
+def test_incomplete_or_invented_goal_evidence_cannot_pass(bench, checks):
+    from roastloop import goals
+    b = integrated_goal(bench, "[limits]\nretries = 0")
+    b.answers(codex=[{"answer": {"checks": checks}}])
+    with pytest.raises(store.RunError):
+        goals.Evaluation(load(b.file), goals.pending(b.items())).run()
+    assert goals.summary(b.items())[0]["status"] == "check pending"
+
+
+def test_correction_plan_must_stay_in_scope(bench):
+    from roastloop import goals
+    b = integrated_goal(bench, "[limits]\nretries = 0")
+    b.answers([{"answer": {"ideas": [roadmap_item("Unrelated", files=["unrelated.py"])]}}],
+              [{"answer": {"checks": [evidence(0, False), evidence(1)]}}])
+    with pytest.raises(store.RunError, match="original files"):
+        goals.Evaluation(load(b.file), goals.pending(b.items())).run()
+    assert not b.items("todo")

@@ -7,6 +7,7 @@
   const message = make('p', {role: 'status'})
   const error = make('p', {role: 'alert'})
   const queue = make('ol')
+  const goals = make('section', {id: 'goal-results'})
   const add = button('Add to queue', () => send('queue', {goal: goal.value, tasks: tasks.value.split('\n').filter(t => t.trim())}))
   const plan = button('Plan with Claude and Codex', () => send('plan', {goal: goal.value}))
   const start = button('Start queue', () => send('start'))
@@ -21,8 +22,8 @@
     make('p', {}, 'Uses your agent budget. Review the proposed tasks here before starting the queue.'),
     make('details', {}, make('summary', {}, 'Write tasks manually'), make('label', {}, 'One testable outcome per line', tasks), add),
     error,
-    make('h2', {}, 'Project queue'), queue, message,
-    make('p', {}, 'Start runs the full queue in order. Your agent costs, approval rules and any configured automatic shipping apply.'),
+    make('h2', {}, 'Project queue'), queue, goals, message,
+    make('p', {}, 'Start runs the full queue in order. Goals can trigger reviewed follow-up tasks. Your agent costs, approval rules and any configured automatic shipping apply.'),
     make('div', {}, start, pause, quit))
   $('brand').after(opener)
   document.body.append(dialog)
@@ -36,6 +37,19 @@
       make('strong', {}, 'Done when'), ...i.done.map(d => make('p', {}, '• ' + d)),
       make('p', {}, 'Codex · ' + i.risk + ' risk · ' + i.review))
   }
+  function goalResult(g) {
+    const block = make('details', {}, make('summary', {}, g.goal + ' · ' + g.status))
+    for (const item of [...g.history].reverse()) {
+      block.append(make('strong', {}, item.commit.slice(0, 8) + ' · ' + item.status))
+      if (item.reason) block.append(make('p', {}, item.reason))
+      for (const check of item.checks) {
+        block.append(make('p', {}, (check.met ? 'Met · ' : 'Gap · ') + check.criterion),
+          make('p', {}, check.reason), make('code', {}, check.file + ' · ' + check.quote))
+      }
+    }
+    if (!g.history.length) block.append(make('p', {}, 'Checks run after all tasks are approved and integrated.'))
+    return block
+  }
   function render() {
     if (!state) return
     const names = Object.keys(state.queues)
@@ -46,20 +60,25 @@
       if (project.selectedIndex < 0) project.selectedIndex = 0
     }
     const items = state.queues[project.value] || []
+    const results = state.goals[project.value] || []
+    const checkPending = results.some(g => g.status === 'check pending')
     message.textContent = !names.length ? 'Register a project with roastloop init to begin.' :
       state.stopped ? 'Global STOP is in place.' : [state.project, state.message].filter(Boolean).join(' · ')
     add.disabled = busy || !names.length
     plan.disabled = busy || state.active || state.stopped || !names.length
     pause.textContent = state.planning ? 'Cancel planning' : 'Pause after run'
-    start.disabled = busy || state.active || state.stopped || !items.length
+    start.disabled = busy || state.active || state.stopped || (!items.length && !checkPending)
+    start.textContent = checkPending && !items.length ? 'Resume goal checks' : 'Start queue'
     pause.disabled = busy || !state.active
     quit.disabled = busy || state.active
     opener.textContent = state.active ? 'Workspace · ' + state.project : 'Open workspace'
-    const signature = JSON.stringify([project.value, items, state.active])
+    const signature = JSON.stringify([project.value, items, results, state.active])
     if (signature === previousQueue) return
     previousQueue = signature
+    goals.hidden = !results.length
+    goals.replaceChildren(make('h2', {}, 'Goal checks'), ...results.slice().reverse().map(goalResult))
     queue.replaceChildren(...items.map(i => make('li', {},
-      make('small', {}, [i.goal, i.state].filter(Boolean).join(' · ')), details(i),
+      make('small', {}, [i.goal, i.depth ? 'Follow-up to #' + i.parent : '', i.state].filter(Boolean).join(' · ')), details(i),
       i.state === 'todo' && !state.active && button('Remove', () => send('remove', {id: i.id})))))
     if (!items.length) queue.textContent = 'No pending tasks'
   }

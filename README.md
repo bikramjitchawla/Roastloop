@@ -104,6 +104,27 @@ open `roastloop` and select **Start queue** to continue saved work.
 The workspace reads its configuration on startup. Restart it after changing
 your shell environment. Logs are under `~/.roastloop/workspace.log`.
 
+### Goal checks and automatic follow-ups
+
+For new AI-planned goals, the workspace checks the integrated project after
+all tasks land. Open **Goal checks** to see the tested commit, each criterion,
+the reviewer's assessment and the matching source line. A verified result
+applies to that commit. Codex can misjudge whether a line proves a claim.
+
+If a requirement is missing, Claude proposes one correction and Codex reviews
+it. The worker runs an accepted correction before the next goal. It can
+change only reviewed files from the original plan. Existing approval,
+shipping and budget rules still apply. These checks occur after integration,
+so they cannot prevent an earlier push or deployment.
+
+In your project's existing `[work]` section, set `goal_repairs = 2` to allow
+two corrections per goal (the default). Use 0 for evaluation alone. The
+maximum is 5. Repeated failures of the same criteria or an exhausted limit
+produce **needs review**. A failed test suite or unusable reviewer response
+stops the worker. Fix the problem and resume the queue to retry the check.
+Skipped or rejected work remains incomplete. Manual lists and the standalone
+`roastloop work` command keep their existing execution flow.
+
 The separate `roastloop board` and phone views remain read-only.
 See [implementation progress](docs/workspace.md) for the current scope.
 

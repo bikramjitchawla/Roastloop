@@ -230,3 +230,6 @@ dl { margin: 0; } dt:first-child { margin-top: 0; }
 #workspace summary { cursor: pointer; font-weight: 600; padding: 6px 0; }
 #workspace > details { margin-top: 12px; }
 #workspace li details p { font-size: .94rem; margin: 6px 0; }
+#goal-results details { border-bottom: 1px solid var(--line); padding: 6px 0; overflow-wrap: anywhere; }
+#goal-results code { display: block; margin: 4px 0 12px; color: var(--soft); }
+#goal-results p { margin: 4px 0; }

@@ -38,6 +38,24 @@ queue before starting it. Dependency checks require an approved, audited
 prerequisite commit in the local base branch. A skipped task cannot satisfy
 a dependency. Execution still follows queue order, one task per run.
 
+## Third milestone
+
+New planned batches keep goal checks on the first task in the existing
+queue file. After all tasks finish successfully, the workspace runs the
+project verification commands against a clean export and checks ancestry
+and audit records for each prerequisite. Codex assesses the original goal
+and every acceptance criterion. The controller checks the returned IDs and
+source lines. A moved branch, changed batch or stop request prevents publishing
+the result. The dashboard shows the history for each tested commit.
+
+An unmet criterion can trigger one reviewed correction per round. The
+original file list bounds the next proposal, and the controller also checks
+actual staged paths against the reviewed correction. Each child links to
+its parent and depends on every previous task. The queue writes the result
+and follow-up together so a restart cannot duplicate a published correction.
+Each round gets its own call limits and uses the shared daily allowance.
+Repetition or the configured correction count stops the loop for review.
+
 ## Checks
 
 Use `python -m pytest -q`. Workspace tests exercise the local HTTP API,
@@ -47,9 +65,8 @@ rejected requests and STOP handling. The stand-ins use temporary Git repos.
 ## Remaining work
 
 - Expand a blocked task into corrective subtasks within the original scope.
-- Track milestones and attempts. Check the integrated result
-  against the goal before marking it complete. Existing approvals remain
-  per run.
+- Track milestones and attempts. Goal checks currently follow per-run
+  integration. A future staging branch could validate before release.
 - Add a recovery journal and heartbeat before enabling automatic restart
   of interrupted work. Today the owner restarts the saved queue explicitly.
 - Add project setup and authenticated decision controls while retaining the

@@ -1,0 +1,22 @@
+{
+  "type": "object",
+  "properties": {
+    "checks": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {"type": "integer"},
+          "met": {"type": "boolean"},
+          "file": {"type": "string"},
+          "quote": {"type": "string"},
+          "reason": {"type": "string"}
+        },
+        "required": ["id", "met", "file", "quote", "reason"],
+        "additionalProperties": false
+      }
+    }
+  },
+  "required": ["checks"],
+  "additionalProperties": false
+}

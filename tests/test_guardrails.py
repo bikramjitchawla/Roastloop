@@ -935,3 +935,13 @@ def test_invalid_roadmap_never_reaches_queue(lab, change):
     with pytest.raises(RunError):
         Planner(config.load(file), "Improve averages").run()
     assert not todo.read("demo")["items"] and not lab.calls("codex")
+
+
+def test_correction_cannot_edit_other_files(lab, steps):
+    steps["claude"][1]["write"]["extra.py"] = "print(123)"
+    file = demo.project(lab.folder / "p", steps, {"stats.py": demo.CODE, "test_stats.py": demo.TEST})
+    run = controller.create_run(config.load(file), demo.BRIEF)
+    run.state["correction_files"] = ["stats.py", "test_stats.py"]
+    run.save()
+    assert controller.Controller(run).advance() == "needs_you"
+    assert "extra.py" in run.state["reason"] and run.state["head"] == run.state["base"]

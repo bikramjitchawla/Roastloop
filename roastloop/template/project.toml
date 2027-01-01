@@ -63,6 +63,7 @@ most = 5
 [work]
 claude_usd_per_day = 10.0
 runs_per_day = 5
+goal_repairs = 2             # 0 checks the integrated goal but schedules no corrections
 
 # Tests first: written before the change, seen to fail, and worth something.
 [tdd]
