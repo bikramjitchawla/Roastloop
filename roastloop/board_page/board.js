@@ -451,6 +451,7 @@ function show() {
   document.body.classList.toggle('past', !live)
   $('title').textContent = run.title
   showWorkflow(f, live, working)
+  document.dispatchEvent(new Event('run-rendered'))
   if ($('headline').textContent !== f.text) $('headline').textContent = f.text
   $('headline').setAttribute('aria-live', live ? 'polite' : 'off')
   showDetail()

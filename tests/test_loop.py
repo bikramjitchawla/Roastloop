@@ -268,3 +268,25 @@ def test_transient_retry_recorded(lab, steps):
     assert lab.start(steps) == "ready"
     backoff, = [e["data"] for e in lab.run.events() if e["kind"] == "backoff"]
     assert backoff["seconds"] == 1 and backoff["agent"] == "claude"
+
+
+def test_workspace_answer_is_bound_to_question(lab, steps):
+    from roastloop import owner
+    steps["claude"].insert(0, {"answer": {**steps["claude"][0]["answer"], "questions": ["0 or None?"]}})
+    assert lab.start(steps) == "needs_you"
+    req = dict(owner.review(lab.run), action="answer", text="Return 0")
+    assert req["questions"] == ["0 or None?"]
+    owner.decide(lab.run, req)
+    assert lab.s["notes"][-1] == "Return 0"
+    assert lab.go() == "ready"
+
+
+def test_workspace_rule_requires_a_contested_finding(lab, steps):
+    from roastloop import owner
+    import pytest
+    disagree(lab, steps)
+    req = dict(owner.review(lab.run), action="rule", text="Lists only", finding="C1", decision="drop")
+    with pytest.raises(store.RunError):
+        owner.decide(lab.run, dict(req, finding="C2"))
+    owner.decide(lab.run, req)
+    assert lab.go() == "ready" and lab.finding("C1")["status"] == "dropped"

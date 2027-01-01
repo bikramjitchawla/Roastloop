@@ -11,8 +11,7 @@ The workspace extends the existing board handler only on its own server.
 Requests for changes require the exact loopback host, matching browser
 origin, JSON and a key from the URL fragment. The handler accepts a fixed
 set of operations. Project registration saves a container test command in
-a new configuration. The workspace cannot approve changes or run arbitrary
-host commands supplied in chat.
+a new configuration. Chat cannot approve changes or run arbitrary host commands.
 
 Goal batches use the existing atomic queue file. Each task has a goal ID
 and goal text, plus the normal task ID, status and run reference. The worker
@@ -107,8 +106,22 @@ the queue resets that event while preserving file-based stops. Single-task
 mode pauses before another task starts. Neither a paused queue nor a
 single-task request restarts automatically after a workspace restart.
 
-Human approvals and landing remain terminal actions. Stop requests cannot
-roll back an external operation that has already started.
+## Owner sessions and project discovery
+
+The local workspace adds a separate owner endpoint. A human terminal
+issues a single-use pairing code bound to the workspace key. The tab keeps
+its 30-minute token in memory. Pairing again replaces the previous token.
+The read-only board and phone view have no owner endpoint.
+
+Approval, rejection, answers and rulings compare the reviewed state under
+the run lock and respect stop files. Approval also requires confirmation of
+protected paths and configured delivery. Manual landing stays in the CLI.
+Stop requests cannot roll back an external operation that has already started.
+
+Model edits and project context changes require an idle queue. Discovery
+uses committed Git metadata and bounded manifest reads. Only selected
+sections are kept in the local project folder. A different repo, commit
+or path policy invalidates those observations.
 
 ## Checks
 
@@ -124,7 +137,5 @@ rejected requests and STOP handling. The stand-ins use temporary Git repos.
   integration. A future staging branch could validate before release.
 - Extend automatic recovery beyond waiting for decisions only after
   recording which operations are safe to retry.
-- Keep human decisions restricted to a trusted terminal and the phone
-  board read-only.
 - Expand to multiple independent queues after testing repository conflicts,
   shared budgets and shutdown under load.

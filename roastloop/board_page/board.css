@@ -364,3 +364,20 @@ dl { margin: 0; } dt:first-child { margin-top: 0; }
   20% { opacity:.66; }
   100% { opacity:0; transform:translate(-34px,-38px) scale(2.2); }
 }
+
+#owner-panel { width:min(570px,95vw); max-height:88vh; background:var(--panel); color:var(--ink);
+  padding:22px; border-radius:16px; border:1px solid var(--line); overflow-wrap:anywhere; }
+#owner-panel::backdrop { background:#050609cf; }
+#owner-panel :is(button,input:not([type=checkbox]),textarea,select), #owner-decision {
+  font:inherit; color:inherit; padding:9px 12px; background:var(--wall); border:1px solid var(--line); border-radius:8px; }
+#owner-panel :is(input:not([type=checkbox]),textarea,select) { width:100%; display:block; margin-top:5px; }
+#owner-panel label, #owner-panel p, #owner-panel details { display:block; margin:12px 0; }
+#owner-panel details { border-bottom:1px solid var(--line); padding-bottom:10px; }
+#owner-panel summary { cursor:pointer; }
+#owner-panel pre { white-space:pre-wrap; color:var(--soft); }
+#owner-panel section button, #owner-decision { background:var(--you); color:var(--table); font-weight:650; margin:6px 6px 0 0; }
+#owner-panel button.danger { background:transparent; border-color:var(--stop); color:var(--stop); }
+#owner-panel [role=alert] { color:var(--stop); }
+#owner-panel.saving section { opacity:.7; }
+#owner-decision { display:block; margin-top:12px; }
+#workspace #project-tools button { color:var(--ink); background:var(--wall); border-color:var(--line); }

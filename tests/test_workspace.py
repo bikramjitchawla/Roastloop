@@ -277,3 +277,34 @@ def test_cli_controls_reach_running_workspace(lab, steps, capsys):
             server.jobs.pause.set()
             server.shutdown()
             thread.join()
+
+
+def test_owner_http_requires_separate_pairing(lab, steps, person):
+    from roastloop import owner
+    path = demo.project(cli.projects() / "demo", steps, {"stats.py": demo.CODE, "test_stats.py": demo.TEST})
+    with workspace.server() as server:
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+
+        def post(action, token="", **data):
+            conn = HTTPConnection(*server.server_address, timeout=5)
+            headers = {"X-Board-Key": server.key, "Origin": "http://%s:%d" % server.server_address,
+                       "Content-Type": "application/json", "X-Owner": token}
+            conn.request("POST", "/owner", json.dumps(dict(action=action, project="demo", **data)), headers)
+            r = conn.getresponse()
+            return r.status, json.loads(r.read())
+        try:
+            assert post("settings")[0] == 400
+            person()
+            token = post("pair", code=owner.issue(server.key))[1]["token"]
+            values = post("settings", token)[1]
+            assert post("save-models", token, **dict(values, values={"command": "bad"}))[0] == 400
+            values["values"]["build"] = "sonnet"
+            assert post("save-models", token, **values)[0] == 200
+            assert cli.load(path).claude.build_model == "sonnet"
+            assert post("save-models", token, **values)[0] == 400
+            assert post("lock", token)[0] == 200
+            assert post("settings", token)[0] == 400
+        finally:
+            server.shutdown()
+            thread.join()

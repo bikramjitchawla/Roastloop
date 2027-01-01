@@ -74,6 +74,180 @@
   $('brand').after(opener, boardStop)
   document.body.append(dialog)
   let state, busy = false, version = 0
+  // The owner session lives only in this page. The board link alone cannot create one.
+  let ownerToken = ''
+  const notice = make('p', {role: 'alert'})
+  const contents = make('section')
+  const heading = make('h2')
+  const closeOwner = button('Close', () => panel.close())
+  const panel = make('dialog', {id:'owner-panel', 'aria-label':'Owner controls'},
+    make('div', {class:'topline'}, heading, closeOwner), contents, notice)
+  document.body.append(panel)
+  let dialogVersion = 0
+  panel.addEventListener('cancel', e => {
+    if (panel.classList.contains('saving')) e.preventDefault()
+  })
+  const lock = button('Lock controls', async () => {
+    try { await request({action:'lock'}) } catch (e) { error.textContent = e.message }
+    ownerToken = ''
+    lock.hidden = true
+  })
+  lock.hidden = true
+  const scan = button('Project knowledge', () => inspect(project.value))
+  const settings = button('Models', () => openOwner('Models · ' + project.value, modelForm, project.value))
+  setup.before(make('div', {id:'project-tools'}, scan, settings, lock))
+  const decision = button('Review decision', () => {
+    if (run && moment < 0) openOwner('Owner decision · ' + run.project, decideForm, run.project, run.id)
+  })
+  decision.id = 'owner-decision'
+  decision.hidden = true
+  $('headline').parentElement.append(decision)
+  document.addEventListener('run-rendered', () => {
+    decision.hidden = !run || moment >= 0 || !['ready', 'needs_you'].includes(run.status)
+    decision.textContent = run?.status === 'ready' ? 'Approve or reject' : 'Review decision'
+  })
+
+  async function request(data) {
+    const response = await fetch(data.action === 'scan' ? '/workspace' : '/owner', {
+      method:'POST', headers:{'Content-Type':'application/json', 'X-Board-Key':KEY, 'X-Owner':ownerToken},
+      body:JSON.stringify(data)
+    })
+    const result = await response.json()
+    if (!response.ok) {
+      if (result.error.includes('unlock owner')) { ownerToken = ''; lock.hidden = true }
+      throw Error(result.error)
+    }
+    return result
+  }
+  function submit(label, fn) {
+    const control = button(label, async () => {
+      if (panel.classList.contains('saving')) return
+      closeOwner.disabled = true
+      panel.classList.add('saving')
+      notice.textContent = ''
+      try {
+        const result = await fn()
+        if (result?.message) {
+          contents.replaceChildren(make('p', {}, result.message))
+          refresh()
+          update()
+        }
+      } catch (e) { notice.textContent = e.message }
+      finally { closeOwner.disabled = false; panel.classList.remove('saving') }
+    })
+    return control
+  }
+  function showOwner(title) {
+    dialogVersion++
+    heading.textContent = title
+    notice.textContent = ''
+    contents.replaceChildren()
+    if (!panel.open) panel.showModal()
+  }
+  async function openOwner(title, form, name, id) {
+    showOwner(title)
+    const version = dialogVersion
+    const load = async () => {
+      contents.replaceChildren(make('p', {}, 'Loading…'))
+      try { await form(name, id, version) } catch (e) {
+        if (version !== dialogVersion) return
+        contents.replaceChildren()
+        notice.textContent = e.message
+      }
+    }
+    if (ownerToken) return load()
+    const code = make('input', {type:'password', autocomplete:'off', maxlength:16})
+    contents.append(make('p', {}, 'Enter the one-time code printed by roastloop in your own terminal. Run roastloop again for a new code. This tab stays unlocked for 30 minutes.'),
+      make('label', {}, 'Owner code', code), submit('Unlock', async () => {
+        ownerToken = (await request({action:'pair', code:code.value.trim()})).token
+        code.value = ''
+        lock.hidden = false
+        await load()
+      }))
+    code.focus()
+  }
+  async function modelForm(name, id, version) {
+    const current = await request({action:'settings', project:name})
+    if (version !== dialogVersion) return
+    const labels = {design:'Claude · planning', build:'Claude · development and tests',
+      claude_effort:'Claude effort', review:'Codex · plan and code review', codex_effort:'Codex effort'}
+    const fields = {}
+    contents.replaceChildren(make('p', {}, 'New runs only. Use model names supported by your installed agents.'))
+    for (const [key, label] of Object.entries(labels)) {
+      const field = key.endsWith('effort') ? make('select', {},
+        ...['','low','medium','high','xhigh','max'].map(v => make('option', {value:v}, v || 'Default'))) : make('input', {maxlength:128})
+      field.value = current.values[key]
+      fields[key] = field
+      contents.append(make('label', {}, label, field))
+    }
+    contents.append(submit('Save models', () => request({action:'save-models', project:name, revision:current.revision,
+      values:Object.fromEntries(Object.entries(fields).map(([k, field]) => [k, field.value.trim()]))})))
+  }
+  async function inspect(name) {
+    showOwner('Project knowledge · ' + name)
+    const version = dialogVersion
+    contents.append(make('p', {}, 'Reading committed project metadata…'))
+    try {
+      const result = await request({action:'scan', project:name})
+      if (version !== dialogVersion) return
+      const boxes = []
+      contents.replaceChildren(make('p', {}, 'Base ' + result.commit.slice(0, 8) + ' · Open each section to review it. Only selected sections go to the agents. Saving replaces the previous selection. Clear all to disable.'))
+      for (const [file, text] of Object.entries(result.documents)) {
+        const check = make('input', {type:'checkbox', value:file})
+        check.checked = result.selected.includes(file)
+        boxes.push(check)
+        contents.append(make('details', {}, make('summary', {}, file), make('pre', {}, text),
+          make('label', {}, check, ' Include ' + file)))
+      }
+      contents.append(make('p', {}, 'Saved outside your repository. Review again after the base commit changes.'),
+        button('Review selection', () => {
+          const sections = boxes.filter(c => c.checked).map(c => c.value)
+          openOwner('Save knowledge · ' + name, () => {
+            contents.replaceChildren(make('p', {}, sections.length ? 'Share with both agents on ' + result.commit.slice(0,8) + ' · ' + sections.join(', ') : 'Remove all generated context from future runs.'),
+              submit('Confirm selection', () => request({action:'accept-context', project:name, commit:result.commit, revision:result.revision, sections})))
+          }, name)
+        }))
+    } catch (e) {
+      if (version !== dialogVersion) return
+      contents.replaceChildren()
+      notice.textContent = e.message
+    }
+  }
+  async function decideForm(name, id, version) {
+    const d = await request({action:'review', project:name, run:id})
+    if (version !== dialogVersion) return
+    const note = make('textarea', {rows:3, maxlength:4000})
+    const sendDecision = (action, extra = {}) => request({action, project:name, run:id, revision:d.revision,
+      head:d.head, text:note.value.trim(), ...extra})
+    contents.replaceChildren(make('h3', {}, d.title), make('p', {}, d.reason))
+    if (d.status === 'ready' && d.gate) {
+      const g = d.gate
+      const commit = make('input', {maxlength:8, autocomplete:'off'})
+      const protectedWord = make('input', {maxlength:9, autocomplete:'off'})
+      const delivery = make('input', {type:'checkbox'})
+      contents.append(make('code', {}, d.head), make('p', {}, g.size),
+        ...g.files.map(f => make('p', {}, f.path + (f.protected ? ' · protected' : '') + (f.test ? ' · existing test' : ''))),
+        ...[...g.notes, ...g.problems].map(t => make('p', {}, t)))
+      if (!g.problems.length) {
+        contents.append(make('label', {}, 'Type ' + d.head.slice(0,8) + ' to approve this commit', commit))
+        if (g.files.some(f => f.protected)) contents.append(make('label', {}, 'Type protected to accept protected files', protectedWord))
+        if (g.after.length) contents.append(make('label', {}, delivery, ' I also authorize automatic delivery · ' + g.after.join(' · ')))
+        contents.append(submit('Approve commit', () => sendDecision('approve', {confirm:commit.value, protected:protectedWord.value, delivery:delivery.checked})))
+      }
+    }
+    for (const q of d.questions) contents.append(make('p', {}, q))
+    contents.append(make('label', {}, 'Answer or reason for decision', note))
+    if (d.code === 'questions') contents.append(submit('Send answer', () => sendDecision('answer')))
+    for (const c of d.choices) {
+      contents.append(make('h3', {}, c.id + ' · ' + c.title), make('p', {}, 'Claude · ' + c.claude), make('p', {}, 'Codex · ' + c.codex),
+        submit('Require fix', () => sendDecision('rule', {finding:c.id, decision:'fix'})),
+        submit('Dismiss finding', () => sendDecision('rule', {finding:c.id, decision:'drop'})))
+    }
+    const reject = submit('Reject change', () => confirm('Reject this run?') && sendDecision('reject'))
+    reject.className = 'danger'
+    contents.append(reject)
+  }
+
   let previousQueue
   function details(i) {
     if (!i.review) return make('p', {}, i.title)
@@ -108,6 +282,7 @@
     }
     project.disabled = busy || !names.length
     register.disabled = busy || state.active
+    scan.disabled = settings.disabled = !names.length
     setup.hidden = !names.length
     doctor.disabled = build.disabled = busy || state.active || state.stopped
     diagnostics.textContent = state.diagnostics[project.value] || ''
@@ -181,6 +356,7 @@
         name.value = repo.value = ''
         project.replaceChildren()
         project.onchange()
+        await inspect(project.value)
       }
       if (action === 'ask') showReply(body.reply)
       else clearReply()

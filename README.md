@@ -85,6 +85,45 @@ Building executes your configured Containerfile and may use the network.
 **Check setup** runs the same checks as `roastloop doctor`. Sign in to both
 agent tools separately. The setup check cannot confirm their login state.
 
+### Owner controls
+
+Run `roastloop` in your own terminal. When the workspace first asks for
+an owner code, enter the one printed in that terminal. It expires after
+two minutes or one attempt. Run `roastloop` again for a fresh code.
+Unlocking lasts 30 minutes in that tab. Use **Lock controls** to end it early.
+Keep the workspace URL and code private. This assumes you trust other
+processes running under your OS account.
+
+- Open **Review decision** to answer a question or compare both agents’
+  arguments. Give a reason and choose **Require fix** or **Dismiss finding**.
+- Open **Approve or reject** on a ready run. Review the diff and type the
+  first eight characters of the commit to approve. Protected files require
+  typing `protected`. If automatic delivery is configured, check the listed
+  steps carefully. Confirming can trigger a push or deployment. To reject,
+  enter a reason and confirm rejection.
+- Pause the worker and open **Models** to change Claude planning, development
+  and testing, Codex review, or reasoning effort. Changes apply to new runs.
+  Use **Check setup** to check local availability.
+
+### Project knowledge
+
+Registration previews the committed base. For an existing project, open
+**Project knowledge**. Expand each section to inspect language counts,
+folders, dependencies from small Node and Python manifests, and examples
+of test, CI, container, deployment, instruction and protected paths.
+These are observations. A Dockerfile alone cannot tell you how production runs.
+
+Pause the worker, select what both agents may see, then choose **Review
+selection** and **Confirm selection**. Clear every checkbox and confirm
+to remove generated context. The sections live together in
+`~/.roastloop/projects/<name>/reviewed-context.json`. Discovery creates
+no files in your checkout. Review again when the base commit or project
+path rules change.
+
+Existing instructions still apply independently. Roastloop reads the
+base commit’s `AGENTS.md` by default. Put your own development rules in
+the local project’s `context.md` to share them across roles.
+
 ### Run a goal
 
 1. Choose a registered project. Its folder and project name must match.
@@ -110,7 +149,7 @@ blocks its dependents. Remove or replan them before continuing.
 Tasks share the goal and run in order. The worker uses your existing project settings,
 including any automatic approvals, pushes or deployments you enabled.
 It waits for required decisions and integration before starting the next task.
-Use the commands shown on the board for human decisions and landing changes.
+Use the live workspace for decisions. Manual landing stays in the terminal.
 If a task fails or is rejected, review and remove any blocked follow-up tasks
 before restarting the workspace queue.
 
@@ -158,8 +197,8 @@ preview and require confirmation. A confirmed plan does use your agents.
 | Run one task | Run at most one task and pause |
 | Resume work | Start the selected project's queue |
 
-Pause the worker before changing task order. Approval, rejection, answers,
-rulings, limit increases and landing changes still require a human terminal.
+Pause the worker before changing task order. Limit increases and manual
+landing, pushes and deployments still require the terminal.
 
 ### Goal checks and automatic follow-ups
 
@@ -451,7 +490,7 @@ roastloop board --demo    # a sample run, free and offline
 - **The gate at the end is yours.** It lifts only when you approve.
 - **Replay** plays a run again from the start. Below it: what happened, what the agents said to each other, the change, the plan and the limits used.
 - **When it is your turn,** a sheet shows the checks, the files and what to look out for. When the agents disagree, you see both sides next to each other.
-- **It only shows.** It answers this computer only, needs the key in the address it prints, and has nothing that changes a run. You decide in the terminal.
+- **It only shows.** It answers this computer only, needs the key in the address it prints, and has nothing that changes a run. Decide in the local workspace or terminal.
 - **On your phone** it works too, if you ask for it: see below.
 
 ## From your phone
@@ -492,7 +531,7 @@ Then ask it, for example: *Run this in the background and tell me when it needs 
 
 ### Approve
 
-No agent can approve for you, and the board cannot either. Use an SSH app on the phone to open a real terminal on the computer (through Tailscale, with Remote Login switched on in the Mac's settings), then `roastloop approve <run>`. That app opens your whole computer, so lock it with your fingerprint or face.
+The phone board stays read-only. Use an SSH app on the phone to open a real terminal on the computer (through Tailscale, with Remote Login switched on in the Mac's settings), then `roastloop approve <run>`. That app opens your whole computer, so lock it with your fingerprint or face.
 
 ## What the script enforces
 
@@ -511,7 +550,7 @@ No agent can approve for you, and the board cannot either. Use an SSH app on the
 - **The commit message is about the change only.** What Claude says about itself or about test runs is taken out of it and put in the report.
 - **Codex blocks what can really happen,** in your project or with realistic input. Security problems with untrusted input, lost data and wrong amounts of money always block. Purely theoretical cases are only noted.
 - **Commits are in your name,** the one in your git settings (`git config user.name`). The message names the run, and the run's log says which agent did what.
-- **An approval is for one commit id.** Yours needs a terminal and the commit typed in, and is refused inside Claude Code or Codex.
+- **An approval is for one commit id.** Type the requested commit prefix in the terminal or paired local workspace. Owner access is refused inside Claude Code or Codex.
 - **Protected files** are pointed out and need a second yes. **Forbidden files** (`.env`, keys, agent settings, anything you list) are thrown away.
 - **Limits:** rounds, calls, minutes and Claude dollars. The size of a change is not limited, unless you set `diff_lines` under `[limits]`: then a bigger one waits for you.
 - **Nothing is merged, pushed or deployed without your approval, or that of the rules you wrote,** and nothing at all unless you switch it on. The agents can do none of it.

@@ -14,7 +14,7 @@ import secrets
 from datetime import datetime
 from pathlib import Path
 
-from . import agents, gitops, leaks, memory, private, recovery, report, schema, tdd, verify
+from . import agents, discovery, gitops, leaks, memory, private, recovery, report, schema, tdd, verify
 from .config import Limits, Project
 from .gitops import GitError, Workspace
 from .process import Stopped
@@ -78,7 +78,7 @@ def _own_context(project: Project) -> list[str]:
 def shared_context(project: Project, ws: Workspace, commit: str) -> list[str]:
     """What both agents are told about the project: your files, and the ones in the repository as they are in `commit`."""
     found = [(name, ws.show(commit, name)) for name in project.repo_context]
-    return _own_context(project) + [f"### {name} (from the repository)\n\n{text.strip()}" for name, text in found if text]
+    return _own_context(project) + discovery.context(project, commit) + [f"### {name} (from the repository)\n\n{text.strip()}" for name, text in found if text]
 
 
 def create_run(project: Project, brief: str, attached: list[dict] | tuple = ()) -> Run:
@@ -560,10 +560,12 @@ class Controller:
 
 
 # ---- what only you can do: every one of these is written to the event log ------------------------------------
-def rule(run: Run, finding_id: str, decision: str, note: str) -> None:
+def rule(run: Run, finding_id: str, decision: str, note: str, *, expected=None) -> None:
     """Settle one finding: `drop` closes it, `fix` sends it to Claude as a must."""
     with run.lock():
         run.reload()
+        if expected is not None and (run.state != expected or run.stop_requested()):
+            raise RunError("run changed or stopped, reopen the decision")
         _needs_you(run)
         f = next((f for f in run.state["findings"] if f["id"].lower() == finding_id.lower()), None)
         if not f or f["status"] not in PENDING:
@@ -577,9 +579,11 @@ def rule(run: Run, finding_id: str, decision: str, note: str) -> None:
         run.save()
 
 
-def answer(run: Run, text: str) -> None:
+def answer(run: Run, text: str, *, expected=None) -> None:
     with run.lock():
         run.reload()
+        if expected is not None and (run.state != expected or run.stop_requested()):
+            raise RunError("run changed or stopped, reopen the decision")
         _needs_you(run)
         if run.state["reason_code"] == "disagree":
             raise RunError("settle the disagreement with `roastloop rule` first")
@@ -611,9 +615,11 @@ def extend(run: Run, rounds: int, calls: int, usd: float, lines: int) -> None:
         run.save()
 
 
-def reject(run: Run, why: str) -> None:
+def reject(run: Run, why: str, *, expected=None) -> None:
     with run.lock():
         run.reload()
+        if expected is not None and (run.state != expected or run.stop_requested()):
+            raise RunError("run changed or stopped, reopen the decision")
         if run.state["status"] in ("approved", "rejected"):
             raise RunError(f"this run is already {run.state['status']}")
         run.state.update(status="rejected", reason=why or "rejected by you", reason_code="rejected")
@@ -636,11 +642,13 @@ def blockers(run: Run) -> list[str]:
     return out + run.audit()
 
 
-def approve(run: Run, commit: str, by: str = "you") -> dict:
+def approve(run: Run, commit: str, by: str = "you", *, expected=None) -> dict:
     """Bind the approval to one full commit id. The caller has already made sure that you are a person, or, with
     by="rules", that the change passes the rules you wrote (`by_rules` below is the only such caller)."""
     with run.lock():
         run.reload()
+        if expected is not None and (run.state != expected or run.stop_requested()):
+            raise RunError("run changed or stopped, reopen the decision")
         problems = blockers(run)
         if commit != run.state["head"]:
             problems.append("that is not the commit of this run")

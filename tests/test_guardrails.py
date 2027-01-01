@@ -1036,3 +1036,89 @@ def test_workspace_stop_all_is_persistent(lab):
     with pytest.raises(RunError):
         jobs.command({"action": "clear-stop"})
     assert (store.home() / "STOP").exists()
+
+
+def test_workspace_owner_pairing_is_terminal_only_and_expires(lab, person, monkeypatch):
+    from roastloop import owner
+    monkeypatch.setattr("sys.stdin.isatty", lambda: False)
+    session = owner.Session("local")
+    with pytest.raises(RunError):
+        owner.issue("local")
+    person()
+    monkeypatch.setenv("CLAUDECODE", "1")
+    with pytest.raises(RunError):
+        owner.issue("local")
+    monkeypatch.delenv("CLAUDECODE")
+    pair = dict(action="pair", code=owner.issue("local"))
+    token = session.authorize(pair, "")["token"]
+    with pytest.raises(RunError):
+        session.authorize(pair, "")
+    with pytest.raises(RunError):
+        session.authorize({"action": "approve"}, "local")
+    assert session.authorize({"action": "approve"}, token) is None
+    session.until = 0
+    with pytest.raises(RunError):
+        session.authorize({"action": "approve"}, token)
+
+
+def test_owner_approval_rechecks_commit_protection_and_stop(lab, steps):
+    from roastloop import owner
+    assert lab.start(steps, 'protected = ["stats.py"]') == "ready"
+    r = lab.run
+    req = dict(owner.review(r), action="approve")
+    with pytest.raises(RunError, match="eight"):
+        owner.decide(r, req)
+    req["confirm"] = lab.s["head"][:8]
+    with pytest.raises(RunError, match="protected"):
+        owner.decide(r, req)
+    req["protected"] = "protected"
+    with pytest.raises(RunError, match="changed"):
+        owner.decide(r, dict(req, head="wrong"))
+    (r.folder / "STOP").touch()
+    with pytest.raises(RunError, match="stopped"):
+        owner.decide(r, req)
+    (r.folder / "STOP").unlink()
+    assert owner.decide(r, req).startswith("Approved")
+    assert r.state["approval"]["commit"] == req["head"]
+    with pytest.raises(RunError):
+        owner.decide(r, req)
+
+
+def test_discovery_uses_committed_evidence_and_owner_selection(lab, steps):
+    from roastloop import discovery
+    folder = lab.folder / "example"
+    path = demo.project(folder, steps, {"app/page.tsx": "x", "package.json": '{"dependencies":{"next":"1","react":"2"}}',
+                                        ".env.prod": "PRIVATE", "ignore.py": "private", "tests/unit.py": "x",
+                                        ".github/workflows/build.yml": "secret value", "AGENTS.md": "base rules"},
+                        'forbidden = ["ignore.py"]')
+    project = config.load(path)
+    (folder / "repo" / "extra.rs").write_text("not committed")
+    result = discovery.scan(project)
+    text = json.dumps(result)
+    assert "next" in text and "TypeScript" in text and "build.yml" in text and "tests/unit.py" in text
+    assert all(x not in text for x in (".env", "ignore.py", "secret value", "base rules", "Rust"))
+    assert discovery.context(project, result["commit"]) == []
+    with pytest.raises(RunError):
+        discovery.accept(project, dict(result, revision="stale", sections=[]))
+    discovery.accept(project, dict(result, sections=["project-map.json"]))
+    selected = str(discovery.context(project, result["commit"]))
+    assert "next" in selected and "build.yml" not in selected
+    assert discovery.context(project, "changed") == []
+    assert not (folder / "repo" / "reviewed-context.json").exists()
+    project.forbidden.append("package.json")
+    assert discovery.context(project, result["commit"]) == []
+    assert discovery.scan(project)["selected"] == []
+
+
+def test_owner_rejection_rechecks_snapshot_under_lock(lab, steps):
+    from roastloop import owner
+    assert lab.start(steps) == "ready"
+    run = lab.run
+    req = dict(owner.review(run), action="reject", text="Change the approach")
+    other = store.find(run.state["id"])
+    other.state["reason"] = "Updated after review"
+    other.save()
+    with pytest.raises(RunError, match="changed"):
+        owner.decide(run, req)
+    assert owner.decide(run, dict(req, **owner.review(run))) == "Rejected"
+    assert run.state["status"] == "rejected"

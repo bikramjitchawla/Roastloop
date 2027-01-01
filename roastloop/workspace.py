@@ -13,7 +13,7 @@ import time
 import webbrowser
 from types import SimpleNamespace
 
-from . import board, cli, config, conversation, gitops, goals, onboarding, report, roadmap, store, todo
+from . import board, cli, config, conversation, discovery, gitops, goals, onboarding, owner, report, roadmap, store, todo
 from .store import RunError
 
 
@@ -298,7 +298,7 @@ class Handler(board.Handler):
 
     def do_POST(self):
         self.connection.settimeout(5)
-        if (self.path != "/workspace" or not self.allowed() or
+        if (self.path not in ("/workspace", "/owner") or not self.allowed() or
                 self.headers.get("Origin") != "http://" + self.headers["Host"] or
                 self.headers.get("Content-Type") != "application/json" or "Transfer-Encoding" in self.headers):
             return self._json({"error": "request refused"}, 403)
@@ -312,6 +312,15 @@ class Handler(board.Handler):
                 if not 0 < size <= 32768:
                     raise RunError("invalid request size")
                 data = json.loads(self.rfile.read(size))
+                if not isinstance(data, dict):
+                    raise RunError("invalid request")
+                if self.path == "/owner":
+                    reply = self.server.owner.authorize(data, self.headers.get("X-Owner", ""))
+                    if reply is None:
+                        reply = owner.command(self.server.jobs, data)
+                    return self._json(reply)
+                if data.get("action") == "scan" and data.get("project") in registered():
+                    return self._json(discovery.scan(config.load(cli.project_file(data["project"]))))
                 if data == {"action": "quit"}:
                     with self.server.jobs.lock:
                         if self.server.jobs.active():
@@ -328,12 +337,15 @@ class Handler(board.Handler):
 def server():
     s = board.server(0, Handler)
     s.jobs = Jobs()
+    s.owner = owner.Session(s.key)
     return s
 
 
 def launch():
     url = connect()
     print(url)
+    if sys.stdin.isatty() and sys.stdout.isatty() and not any(os.environ.get(m) for m in cli.AGENT_MARKS):
+        print("Private one-time owner code (valid for two minutes):", owner.issue(url.split("/#")[1]))
     webbrowser.open(url)
     return 0
 
