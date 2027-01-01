@@ -4,9 +4,21 @@
 
 Give Roastloop a goal in a Git repository. It breaks the work into tasks, runs tests and sends blocking review findings back to Claude for another pass. You can pause the queue, run a single task or inspect the exact commit that passed review.
 
-[Run the demo](#run-the-demo) · [Watch the original demo](docs/board.mp4) · [Open the workspace](#local-workspace) · [Read the guardrails](#what-the-script-enforces)
+[Run the demo](#run-the-demo) · [Watch the workspace walkthrough (1:03)](docs/workspace.mp4) · [Open the workspace](#local-workspace) · [Read the guardrails](#what-the-script-enforces)
 
-![Claude fixes a blocking finding from Codex while the dashboard shows the active commit, queue and activity log](docs/active.png)
+[![Preview of the queue, the owner requiring a fix for empty tuples and the final approval dialog](docs/workspace.gif)](docs/workspace.mp4)
+
+**[Download the captioned walkthrough (MP4, 3.3 MB)](https://raw.githubusercontent.com/bikramjitchawla/Roastloop/feature/workspace-loop-controls/docs/workspace.mp4)**
+
+Watch a local run with scripted agents, real Git commits and real tests. Select project context, change the development model, answer a question, settle a disagreement and approve the tested commit. The recording ends at local approval.
+
+| Time | What happens |
+| --- | --- |
+| 0:00 | Review project knowledge and unlock owner controls |
+| 0:12 | Select a model and start the queue |
+| 0:22 | Answer the developer’s question about empty inputs |
+| 0:36 | Compare the agents’ arguments and require a fix |
+| 0:45 | Rerun tests and review, then approve the exact commit |
 
 ## The test passed. The bug survived.
 
@@ -40,6 +52,8 @@ The board opens in your browser. Watch the change go back for a fix and stop at 
 
 <details>
 <summary>Watch the original railway view</summary>
+
+[Watch the original demo (MP4)](docs/board.mp4)
 
 ![Recorded sample showing the first patch, review finding, correction and final approval](docs/board.gif)
 
