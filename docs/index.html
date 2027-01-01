@@ -1,0 +1,176 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Roastloop — Claude builds. Codex reviews. You decide.</title>
+<meta name="description" content="Try a code review loop in your browser. See an edge case slip through tests, get caught in review and come back for approval.">
+<style>
+*{box-sizing:border-box}
+:root{--paper:#faf9f3;--ink:#191b19;--fire:#ef4b19;--mono:ui-monospace,'Courier New',monospace}
+body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.55 Arial,sans-serif}
+.wrap{max-width:1250px;margin:auto;padding:0 5%}
+nav,footer,.bar,.controls,.brand,.actions,.row{display:flex;align-items:center;gap:20px}
+nav,footer{height:86px;justify-content:space-between;border-bottom:1px solid #d7d7ce}
+.brand{font-size:25px;letter-spacing:-1.4px;font-weight:800;gap:8px}
+a{color:inherit;text-underline-offset:4px}
+nav a,.actions a,footer a{text-decoration:none}
+nav a:hover,footer a:hover{text-decoration:underline}
+.row{gap:32px;font-size:15px;font-weight:600}
+.button,button{display:inline-flex;justify-content:center;align-items:center;gap:9px;padding:13px 20px;background:var(--ink);color:white;border:1px solid transparent;border-radius:8px;cursor:pointer;font:bold 16px/1.3 Arial,sans-serif}
+button:hover,.button:hover{filter:brightness(1.15);text-decoration:none}
+:focus-visible{outline:3px solid #4086ef;outline-offset:4px}
+nav .button{padding:10px 16px;font-size:15px}
+main{display:grid;grid-template-columns:46% 51%;justify-content:space-between;align-items:center;padding:clamp(65px,9vw,132px) 0;gap:3%}
+h1,h2,p{margin:0}
+h1{font-size:clamp(48px,5.65vw,78px);line-height:1.015;letter-spacing:-.068em;margin:24px 0}
+em{color:#db4215;font-style:normal}
+.intro{font-size:19px;line-height:1.55;color:#51544d;max-width:435px}
+.tag,.meta,.file{font:700 13px/1.5 var(--mono);letter-spacing:.065em;text-transform:uppercase}
+.tag{display:flex;align-items:center;gap:10px}
+.tag:before{content:'';width:24px;height:3px;background:var(--fire)}
+.actions{margin-top:30px;gap:24px;flex-wrap:wrap}
+.actions a:last-child{font-weight:bold;border-bottom:1px solid}
+.orange{background:#ff6935;color:#19160e}
+.stage{position:relative;min-width:0}
+.stage:before{content:'';position:absolute;inset:-40px -5%;background:radial-gradient(#c7bfae 1px,transparent 1.3px) 0 0/13px 13px;z-index:-1}
+.panel{background:#191b1a;color:#f5f5ee;border-radius:16px;box-shadow:0 20px 35px #26221424,0 4px 0 #101110;overflow:hidden}
+.mascot{position:absolute;right:22px;top:-67px;width:86px;height:68px}
+.bar{justify-content:space-between;padding:17px 24px;border-bottom:1px solid #383b37;color:#deded5;font:14px var(--mono)}
+#status{color:#ffc193}
+.screen{padding:24px}
+.track{display:flex;gap:5px;margin-bottom:22px}
+.track i{height:4px;border-radius:2px;background:#40423f;flex:1}
+.track .past{background:#91d6ac}.track .here{background:#ff793d}
+.meta{color:#ff9464}
+h3{margin:7px 0;font-size:clamp(21px,2vw,27px);letter-spacing:-.04em;line-height:1.24}
+#note{color:#c3c6bf;min-height:3.2em}
+pre{font:15px/1.65 var(--mono);white-space:pre-wrap;overflow-wrap:anywhere;margin:0}
+.code{background:#101211;border:1px solid #333633;padding:15px 17px;margin-top:18px;border-radius:8px}
+.file{color:#a1a69f;text-transform:none;font-weight:400;letter-spacing:0}
+#snippet{margin-top:8px;min-height:5em;color:#b6e5c5}
+.controls{gap:10px;margin-top:20px;flex-wrap:wrap}
+.controls button{padding:10px 15px;font-size:15px}
+.ghost{background:#292c29;border-color:#484c46}
+#reset{margin-left:auto;background:transparent;color:#ddd;padding:8px}
+button:disabled{opacity:.5;cursor:default}
+section{padding:68px 0;border-top:1px solid #d7d7ce;display:grid;grid-template-columns:40% 55%;justify-content:space-between}
+h2{font-size:clamp(34px,3.6vw,52px);line-height:1.05;letter-spacing:-.055em;margin:18px 0}
+article{display:grid;grid-template-columns:33% 67%;padding:20px 0;border-bottom:1px solid #d7d7ce}
+article:first-child{padding-top:0}article:last-child{border:0}
+article p,section p{color:#52564e}
+.install{background:#202320;color:#faf9f3;padding:24px;border-radius:12px}
+.install pre{margin:16px 0;color:#c2edcf;font-size:14px}
+.install button{padding:8px 13px;font-size:14px}
+footer{border-top:1px solid #d7d7ce;border-bottom:0;font-size:14px}
+@media(max-width:930px){
+main,section{grid-template-columns:1fr;gap:36px}
+main{padding:48px 0 76px;gap:86px}
+.wrap{max-width:700px}.intro{max-width:none}h1{font-size:clamp(44px,10.8vw,72px)}
+.row a:not(.button){display:none}.screen{padding:18px}.bar{padding:15px 18px}
+nav{height:72px}.brand{font-size:22px}.mascot{right:12px}
+section{padding:44px 0}article{grid-template-columns:1fr;gap:6px}
+.controls{gap:6px}.controls button{font-size:14px;padding:10px}#reset{padding:6px}
+pre{font-size:13px}.actions{gap:16px}.actions a{font-size:15px}.install{min-width:0;padding:16px}
+}
+</style>
+</head>
+<body>
+<div class="wrap">
+<nav>
+<a href="#" class="brand"><svg width="34" height="38" viewBox="0 0 32 36" aria-hidden="true"><path fill="#f54e16" d="M15 0Q31 12 31 21A15 15 0 0 1 1 21Q1 15 8 9L9 16Q16 10 15 0"/><path fill="#ffb942" d="M16 14Q29 30 16 33Q3 30 16 14"/></svg>Roastloop</a>
+<div class="row"><a href="#loop">How it works</a><a href="#install">Quickstart</a><a class="button" href="https://github.com/bikramjitchawla/Roastloop/tree/feature/workspace-loop-controls"><svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><circle cx="5" cy="4" r="2"/><circle cx="5" cy="16" r="2"/><circle cx="15" cy="5" r="2"/><path d="M5 6v8m10-7q0 5-10 5"/></svg>GitHub</a></div>
+</nav>
+<main>
+<div>
+<div class="tag">Open source · Local workspace</div>
+<h1>Claude builds.<br>Codex reviews.<br><em>You decide.</em></h1>
+<p class="intro">Give Roastloop a goal. It breaks the work into tasks, runs tests and sends review findings back to Claude for another pass. Pause the queue whenever you want.</p>
+<div class="actions"><a class="button" href="#install">Install locally</a><a href="#demo" id="try">Try the demo</a></div>
+</div>
+<div class="stage" id="demo">
+<svg class="mascot" viewBox="0 0 86 68" aria-hidden="true" shape-rendering="crispEdges">
+<path fill="#fa501b" d="M13 68V43h6V30h6v10h6V23h7V7h7v7h7v9h6v15h6V27h6v12h5v29Z"/>
+<path fill="#ffb82d" d="M22 68V51h9v-6h7V33h7v9h7v7h10v19Z"/>
+<path fill="#1a1a17" d="M31 51h5v8h-5zm22 0h5v8h-5zm-13 9h9v4h-9z"/>
+<path fill="#fa501b" d="M4 18h6v8H4zm62-13h5v8h-5zm15 16h5v5h-5z"/>
+</svg>
+<div class="panel">
+<div class="bar"><span>~/stats · simulation</span><span id="status">Ready</span></div>
+<div class="screen">
+<div id="track" class="track" aria-hidden="true"></div>
+<div aria-live="polite"><div id="actor" class="meta"></div><h3 id="title"></h3><p id="note"></p></div>
+<div class="code"><span class="file" id="file"></span><pre id="snippet"></pre></div>
+<div class="controls"><button class="orange" id="play">Run loop</button><button id="step" class="ghost">Step</button><button id="reset">Reset</button></div>
+<noscript>Enable JavaScript for the simulation or use the local demo below.</noscript>
+</div></div></div>
+</main>
+<section id="loop"><div><div class="tag">Inside the loop</div><h2>What happens<br>after a green test?</h2></div>
+<div><article><b>Claude builds</b><p>Claude plans a change and writes a regression test. In the demo, the first patch handles an empty list. The test passes.</p></article>
+<article><b>Codex reviews</b><p>The goal says <i>any empty sequence</i>. Codex catches the empty tuple that the test missed. Claude revises the patch and adds coverage.</p></article>
+<article><b>You decide</b><p>Roastloop reruns checks and tracks which commit passed review. Inspect the diff and approve that exact commit in your terminal, or send it back.</p></article></div></section>
+<section id="install"><div><div class="tag">Quickstart</div><h2>Run it locally.</h2><p>Use Python 3.11+, Git and a macOS or Linux terminal. The local demo uses scripted agents and runs real tests in a throwaway repository. No agent accounts required.</p></div>
+<div class="install"><span class="file">bash · workspace preview</span><pre id="commands">git clone -b feature/workspace-loop-controls https://github.com/bikramjitchawla/Roastloop.git
+cd Roastloop
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install -e .
+roastloop board --demo</pre><button class="ghost" id="copy">Copy commands</button></div></section>
+<footer>Roastloop<a href="https://github.com/bikramjitchawla/Roastloop/blob/feature/workspace-loop-controls/README.md">Read the documentation</a></footer>
+</div>
+<script>
+const el = id => document.getElementById(id)
+const frames = [
+ ['Goal','Fix the empty average','Return 0.0 for any empty sequence. Start the loop to see what slips past the first test.','stats.py','def average(numbers):\n    return sum(numbers) / len(numbers)\n# average([]) raises ZeroDivisionError'],
+ ['Claude + Codex','Agree on the plan','Claude proposes an early return. Codex checks the plan against the goal before work begins.','plan','1. Reproduce the crash\n2. Guard against empty input\n3. Keep nonempty averages unchanged'],
+ ['Claude','Reproduce the crash','A new test fails on the original code. That gives the first patch a concrete target.','test_stats.py','self.assertEqual(average([]), 0.0)\n\nFAIL  ZeroDivisionError'],
+ ['Claude','The list test passes','The first patch handles an empty list. The test suite is green, so the change goes to review.','stats.py','+ if numbers == []:\n+     return 0.0\n  return sum(numbers) / len(numbers)'],
+ ['Codex · blocking finding','An empty tuple still crashes','An empty tuple is a sequence too. The comparison only catches lists. Codex sends the finding back.','review · C1','>>> () == []\nFalse\n>>> average(())  # ZeroDivisionError'],
+ ['Claude · second pass','Fix both cases','Claude checks whether the sequence is empty and adds a regression assertion for tuples.','stats.py · test_stats.py','- if numbers == []:\n+ if not numbers:\n+ self.assertEqual(average(()), 0.0)'],
+ ['Roastloop + Codex','Verify the new commit','Tests pass again. Roastloop checks that removing the fix breaks a test. Codex closes the finding.','verification','PASS  average([]) == 0.0\nPASS  average(()) == 0.0\nPASS  average([1, 2, 3]) == 2'],
+ ['Owner review','Your decision','In a real run, inspect the diff and decide in your terminal. This simulation never touches your files.','final diff · stats.py','+ if not numbers:\n+     return 0.0\n  return sum(numbers) / len(numbers)']
+]
+let index=0, timer=null, decision=''
+const last=frames.length-1
+function render(){
+ const frame=frames[index]
+ const done=!!decision
+ const review=index===last
+ ;['actor','title','note','file','snippet'].forEach((id,i)=>el(id).textContent=frame[i])
+ el('actor').textContent=(index+1)+' / '+frames.length+' · '+frame[0]
+ el('track').replaceChildren(...frames.map((_,i)=>{
+   const bar=document.createElement('i')
+   bar.className=i<index||done?'past':i===index?'here':''
+   return bar
+ }))
+ el('status').textContent=decision||(review?'Waiting':timer?'Running':index?'Paused':'Ready')
+ el('play').textContent=done?'Replay':review?'Approve':timer?'Pause':index?'Resume':'Run loop'
+ el('step').textContent=review?'Reject':'Step'
+ el('step').disabled=done
+ if(done){
+   el('title').textContent=decision==='Approved'?'Commit approved':'Commit rejected'
+   el('note').textContent=decision==='Approved'?'The simulated change is ready to land. Approval and deployment are separate decisions.':'The simulation stopped without landing the change. Your original code is unchanged.'
+ }
+}
+function pause(){clearInterval(timer);timer=null}
+function reset(){pause();index=0;decision='';render()}
+function advance(){if(index<last) index++;if(index===last)pause();render()}
+function play(){if(!timer&&index<last){timer=setInterval(advance,3900);advance()}}
+el('play').onclick=()=>{
+ if(decision){reset();play()}
+ else if(index===last){decision='Approved';render()}
+ else if(timer){pause();render()}
+ else play()
+}
+el('step').onclick=()=>{pause();if(index===last){decision='Rejected';render()}else advance()}
+el('reset').onclick=reset
+el('try').onclick=()=>{reset();play()}
+el('copy').onclick=async()=>{
+ try{await navigator.clipboard.writeText(el('commands').textContent);el('copy').textContent='Copied'}
+ catch{const range=document.createRange();range.selectNodeContents(el('commands'));getSelection().removeAllRanges();getSelection().addRange(range);el('copy').textContent='Selected for manual copy'}
+ setTimeout(()=>el('copy').textContent='Copy commands',2500)
+}
+render()
+</script>
+</body>
+</html>

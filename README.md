@@ -1,69 +1,53 @@
 # Roastloop
 
-**Claude writes it. Codex roasts it. You ship it.**
+**Claude builds. Codex reviews. You decide.**
 
-One complete, auditable loop for your own repositories: Claude builds, Codex reviews, a plain script referees, and you approve one exact commit.
+Give Roastloop a goal in a Git repository. It breaks the work into tasks, runs tests and sends blocking review findings back to Claude for another pass. You can pause the queue, run a single task or inspect the exact commit that passed review.
 
-![A sample run on the board. Claude plans and builds, Codex finds a problem, the change goes back round the loop to be fixed, and the gate opens once the owner approves.](docs/board.gif)
+[Run the demo](#run-the-demo) · [Watch 38 seconds](docs/board.mp4) · [Open the workspace](#local-workspace) · [Read the guardrails](#what-the-script-enforces)
 
-*A sample run with stand-in agents and fixed answers, in 38 seconds. The commits and tests in it are real. See it yourself with `roastloop board --demo`, or [open the video](docs/board.mp4) to pause it.*
+![Roastloop board showing the build and review stages, the tested commit and its approval controls](docs/run.png)
 
-A small framework for using two coding agents on your own repositories without handing over control. Early version: the loop works end to end with stand-in agents, and has had little use with the real ones yet.
+## The test passed. The bug survived.
 
-```
-tests pass today? -> design (Claude) -> design review (Codex) -> write the tests (Claude) -> build (Claude) -> tests (script) -> review (Codex) -> you
-                          ^___________________|                                                 ^__________________|__________________|
-```
+The goal is simple. Make `average()` return `0.0` for **any empty sequence**.
 
-## Try it (free, no accounts)
+1. Claude adds a failing test for `average([])` and fixes the crash with `if numbers == []`. The suite goes green.
+2. Codex spots the missing case. An empty tuple isn't equal to an empty list, so `average(())` still divides by zero.
+3. Claude switches to `if not numbers` and adds a tuple assertion. Roastloop reruns the tests and checks that removing the fix makes a test fail.
+4. Codex checks the revised commit. Roastloop pauses for your decision.
+
+This example uses scripted agent responses. The local demo creates real Git commits and runs real tests in a temporary repository. Experience with live agents is still limited.
+
+## Run the demo
+
+**In your browser** — [Download the interactive demo](https://raw.githubusercontent.com/bikramjitchawla/Roastloop/feature/workspace-loop-controls/docs/index.html) and open the saved `index.html` in a browser. If you see source code, use **Save page as**. Choose **Run loop** or **Step**. Try rejecting the patch, then replay and approve it. This simulation runs offline and never accesses your repository.
+
+**On your machine** — Use Git and Python 3.11 or newer on macOS or Linux. You don't need agent accounts or a container for the demo.
 
 ```bash
-git clone https://github.com/bikramjitchawla/roastloop && cd roastloop
-python3 -m venv .venv && source .venv/bin/activate      # Python 3.11 or newer
-pip install -e .
-roastloop demo
+git clone -b feature/workspace-loop-controls https://github.com/bikramjitchawla/Roastloop.git
+cd Roastloop
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install -e .
+roastloop board --demo
 ```
 
-The demo uses stand-in agents with fixed answers on a throwaway project. The commits, test runs and checks are real.
+The board opens in your browser. Watch the change go back for a fix and stop at **Ready for you**. Press Ctrl+C in the terminal to close the demo. For a terminal-only run, use `roastloop demo`.
+
+<details>
+<summary>Watch the recorded run here</summary>
+
+![Recorded sample showing the first patch, review finding, correction and final approval](docs/board.gif)
+
+</details>
 
 **Used it before as claude-codex-loop?** Run `git pull && pip uninstall -y claude-codex-loop && pip install -e .` in your copy. The command is now `roastloop`. Your settings and runs move from `~/.ccloop` to `~/.roastloop` the first time you use it.
 
-## Use it on your project
-
-1. Sign in once: run `claude`, then `codex login`.
-2. Install a container engine for the tests. On a Mac: `brew install podman && podman machine init && podman machine start`.
-3. Set up the project. This creates `~/.roastloop/projects/myapp/`, outside this repository, so your settings are never published with it:
-
-```bash
-roastloop init myapp --repo ~/code/myapp --test "python -m pytest -q"
-```
-
-4. Fill in three files there: `project.toml` (private folders, protected files, limits), `context.md` (facts an agent would get wrong from the code alone) and `Containerfile` (what your tests need).
-5. Then:
-
-```bash
-roastloop image myapp                     # once, and again when dependencies change
-roastloop doctor myapp                    # is everything ready?
-roastloop start myapp --brief example     # a file in the project's briefs/ folder
-```
-
-- The agents use your own Claude and Codex plans or API keys.
-- Your own request, without a file: `roastloop start myapp --ask "..." --done "..." --done "..."`.
-
-### Attach reference material
-
-```bash
-roastloop start myapp --brief example --attach ~/notes/fees.md --attach https://example.com/api/orders
-```
-
-- **Roastloop fetches it, never an agent.** Both agents get the same copy, marked as information and not as instructions. For a web page that is its text.
-- **The copy is kept** in the run folder under `attachments/`, and its source and sha256 are in the log. What follows `?` in an address is left out there, because it can hold a key.
-- **Refused:** files in private folders (your own checkout and what you list under `private`), files such as `.env` and `*.pem`, anything in which the secret check finds something, addresses that are not https, and addresses inside your own network or computer.
-- **Limits:** 5 attachments, 50,000 bytes of text each, 100,000 together. It is part of every call to an agent, so long material costs more.
-- **Pages that need a sign-in** cannot be fetched. Save the part that matters as a file.
-- An attachment can still try to talk an agent into something. Both are told not to follow it, and everything they do is checked as always, but attach only what you would trust as a source.
-
 ## Local workspace
+
+For your own project, sign in to Claude and Codex and set up a container engine for tests. Live runs use your agent accounts and can incur charges. Review your project limits and automatic approval settings before starting.
 
 After installation, run `roastloop` with no arguments. It opens a private local workspace.
 Running the same command again reconnects to it. Keep the printed link private.
@@ -146,6 +130,13 @@ updated its checkpoint. It does not measure progress inside an agent.
 The workspace reads its configuration on startup. Restart it after changing
 your shell environment. Logs are under `~/.roastloop/workspace.log`.
 
+<details>
+<summary>See the workspace paused after one task</summary>
+
+<img src="docs/queue.png" width="460" alt="Workspace showing one task waiting for approval, a pending task, and controls to resume or run one task">
+
+</details>
+
 ### Ask Roastloop
 
 The local command field recognizes a fixed set of questions. It uses queue
@@ -217,6 +208,41 @@ the current diff and failure log to revise its approach. Codex reviews that
 design before another build. This can happen once per run and consumes
 existing design, fix and agent budgets. The original test requirements
 carry forward. Human decisions and exhausted limits still pause the run.
+
+## Terminal setup for your own project
+
+1. Sign in once: run `claude`, then `codex login`.
+2. Install a container engine for the tests. On a Mac: `brew install podman && podman machine init && podman machine start`.
+3. Set up the project. This creates `~/.roastloop/projects/myapp/`, outside this repository, so your settings are never published with it:
+
+```bash
+roastloop init myapp --repo ~/code/myapp --test "python -m pytest -q"
+```
+
+4. Fill in three files there: `project.toml` (private folders, protected files, limits), `context.md` (facts an agent would get wrong from the code alone) and `Containerfile` (what your tests need).
+5. Then:
+
+```bash
+roastloop image myapp                     # once, and again when dependencies change
+roastloop doctor myapp                    # is everything ready?
+roastloop start myapp --brief example     # a file in the project's briefs/ folder
+```
+
+- The agents use your own Claude and Codex plans or API keys.
+- Your own request, without a file: `roastloop start myapp --ask "..." --done "..." --done "..."`.
+
+### Attach reference material
+
+```bash
+roastloop start myapp --brief example --attach ~/notes/fees.md --attach https://example.com/api/orders
+```
+
+- **Roastloop fetches it, never an agent.** Both agents get the same copy, marked as information and not as instructions. For a web page that is its text.
+- **The copy is kept** in the run folder under `attachments/`, and its source and sha256 are in the log. What follows `?` in an address is left out there, because it can hold a key.
+- **Refused:** files in private folders (your own checkout and what you list under `private`), files such as `.env` and `*.pem`, anything in which the secret check finds something, addresses that are not https, and addresses inside your own network or computer.
+- **Limits:** 5 attachments, 50,000 bytes of text each, 100,000 together. It is part of every call to an agent, so long material costs more.
+- **Pages that need a sign-in** cannot be fetched. Save the part that matters as a file.
+- An attachment can still try to talk an agent into something. Both are told not to follow it, and everything they do is checked as always, but attach only what you would trust as a source.
 
 ## Advanced command reference
 
