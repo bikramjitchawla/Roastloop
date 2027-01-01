@@ -4,9 +4,9 @@
 
 Give Roastloop a goal in a Git repository. It breaks the work into tasks, runs tests and sends blocking review findings back to Claude for another pass. You can pause the queue, run a single task or inspect the exact commit that passed review.
 
-[Run the demo](#run-the-demo) · [Watch 38 seconds](docs/board.mp4) · [Open the workspace](#local-workspace) · [Read the guardrails](#what-the-script-enforces)
+[Run the demo](#run-the-demo) · [Watch the original demo](docs/board.mp4) · [Open the workspace](#local-workspace) · [Read the guardrails](#what-the-script-enforces)
 
-![Roastloop board showing the build and review stages, the tested commit and its approval controls](docs/run.png)
+![Claude fixes a blocking finding from Codex while the dashboard shows the active commit, queue and activity log](docs/active.png)
 
 ## The test passed. The bug survived.
 
@@ -16,6 +16,8 @@ The goal is simple. Make `average()` return `0.0` for **any empty sequence**.
 2. Codex spots the missing case. An empty tuple isn't equal to an empty list, so `average(())` still divides by zero.
 3. Claude switches to `if not numbers` and adds a tuple assertion. Roastloop reruns the tests and checks that removing the fix makes a test fail.
 4. Codex checks the revised commit. Roastloop pauses for your decision.
+
+![Roastloop shows which commit passed testing and review, the files that changed and the commands for the owner](docs/run.png)
 
 This example uses scripted agent responses. The local demo creates real Git commits and runs real tests in a temporary repository. Experience with live agents is still limited.
 
@@ -37,7 +39,7 @@ roastloop board --demo
 The board opens in your browser. Watch the change go back for a fix and stop at **Ready for you**. Press Ctrl+C in the terminal to close the demo. For a terminal-only run, use `roastloop demo`.
 
 <details>
-<summary>Watch the recorded run here</summary>
+<summary>Watch the original railway view</summary>
 
 ![Recorded sample showing the first patch, review finding, correction and final approval](docs/board.gif)
 
@@ -442,7 +444,10 @@ roastloop board           # your runs
 roastloop board --demo    # a sample run, free and offline
 ```
 
-- **The wagon is the change.** A red flag is a problem that is still open. A signal turns green when that check has passed.
+- **Engineering loop** shows the current stage in orange. Select a stage to replay its latest recorded event. This never starts another agent call. **Back to now** restores the current view and any pending decision.
+- **Claude and Codex** show who is working and the most recent event from each agent. The activity log follows new events until you scroll up.
+- **Queued tasks** previews up to four pending items. Select one to open the full list. On a phone, expand **Tasks and runs** first.
+- **Animated view** opens the railway. The wagon is the change. A red flag is a problem that is still open. A signal turns green when that check has passed.
 - **The gate at the end is yours.** It lifts only when you approve.
 - **Replay** plays a run again from the start. Below it: what happened, what the agents said to each other, the change, the plan and the limits used.
 - **When it is your turn,** a sheet shows the checks, the files and what to look out for. When the agents disagree, you see both sides next to each other.

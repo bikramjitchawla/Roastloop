@@ -8,30 +8,42 @@
 <link rel="stylesheet" href="/board.css">
 </head>
 <body>
-<nav id="runs" aria-label="Runs"><p id="brand">Roastloop</p><div id="list-link"></div><div id="eval-link"></div><h2>Runs</h2><div id="run-list"></div></nav>
+<nav id="runs" aria-label="Runs"><p id="brand"><svg viewBox="0 0 32 36" width="27" height="32" aria-hidden="true"><path fill="#ff6735" d="M15 0Q31 12 31 21A15 15 0 0 1 1 21Q1 15 8 9L9 16Q16 10 15 0"/><path fill="#ffbd54" d="M16 14Q29 30 16 33Q3 30 16 14"/></svg>Roastloop</p>
+  <button id="nav-toggle" type="button" aria-expanded="false" aria-controls="navigation">Tasks and runs</button>
+  <div id="navigation"><div id="list-link"></div><div id="eval-link"></div><div id="pending"></div><h2>Run history</h2><div id="run-list"></div></div>
+</nav>
 <main id="main" hidden>
   <header>
-    <p id="title"></p>
-    <h1 id="headline" aria-live="polite"></h1>
+    <div class="topline"><span id="project-name"></span><span id="run-mode"></span></div>
+    <h1 id="title"></h1>
+    <p id="headline" aria-live="polite"></p>
     <p id="detail"></p>
   </header>
+  <section id="workflow" aria-label="Run workflow">
+    <div class="topline"><h2>Engineering loop</h2><code id="revision"></code></div>
+    <div id="stages" role="group" aria-label="Inspect the latest event at each stage"></div>
+    <div id="agents"></div>
+    <details id="railway"><summary>Animated view</summary>
   <div id="scene-box" tabindex="0" role="group" aria-label="The line, from the first tests to your gate"><svg id="scene" viewBox="0 92 1400 334" role="img" aria-labelledby="headline"></svg></div>
+  </details>
   <section id="replay" aria-label="Replay">
     <button id="play" type="button">Replay</button>
     <input id="scrub" type="range" min="0" value="0" aria-label="Moment in the run">
     <button id="to-live" type="button">Back to now</button>
   </section>
+  </section>
   <section id="sheet" aria-labelledby="sheet-title" hidden></section>
   <section id="choices" aria-label="Your ruling" hidden></section>
   <section id="next" hidden><h2>What you can do</h2><ul></ul></section>
   <div id="below">
-    <section id="story"><h2>What happened</h2><ol></ol></section>
+    <section id="story"><h2>Activity log</h2><ol></ol></section>
     <section id="facts">
+      <p id="current-note">These details show the latest run state.</p>
       <div role="tablist" aria-label="Details">
-        <button role="tab" id="tab-findings" aria-controls="panel">Problems found</button>
-        <button role="tab" id="tab-diff" aria-controls="panel">The change</button>
-        <button role="tab" id="tab-plan" aria-controls="panel">The plan</button>
-        <button role="tab" id="tab-limits" aria-controls="panel">Models and limits</button>
+        <button role="tab" id="tab-findings" aria-controls="panel">Findings</button>
+        <button role="tab" id="tab-diff" aria-controls="panel">Diff</button>
+        <button role="tab" id="tab-plan" aria-controls="panel">Plan</button>
+        <button role="tab" id="tab-limits" aria-controls="panel">Models &amp; limits</button>
       </div>
       <div id="panel" role="tabpanel" tabindex="0"></div>
     </section>

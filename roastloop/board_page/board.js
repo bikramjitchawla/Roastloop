@@ -214,6 +214,11 @@ function showLists() {
   const key = JSON.stringify([lists, chosen === LISTS])
   if (key === listsKey) return
   listsKey = key
+  const pending = lists.flatMap(l => l.items.filter(i => i.state === 'todo').map(i => ({ ...i, project: l.project })))
+  redraw($('pending'), pending.length && make('h2', {}, 'Queued tasks'),
+    ...pending.slice(0, 4).map(i => make('button', { type: 'button', class: 'pending-task',
+      'data-key': i.project + ':' + i.id, onclick: () => choose(LISTS) },
+      make('span', {}, i.project + ' · #' + i.id), make('b', {}, i.title))))
   redraw($('list-link'), ...(lists.length ? [make('button', { class: 'run', type: 'button', 'data-key': LISTS, 'aria-current': String(chosen === LISTS), onclick: () => choose(LISTS) },
     make('b', {}, 'To-do list'), n > 0 && make('span', { class: 'you' }, `${n} idea${n === 1 ? '' : 's'} to pick from`), make('span', {}, `${n ? ', ' : ''}${open} to do`))] : []))
   if (chosen !== LISTS) return
@@ -289,15 +294,58 @@ function showVerdict(r) {
     !r.error && !blocking.length && make('p', { class: 'quiet' }, minor ? `Codex approved it, with ${minor} minor remark${minor === 1 ? '' : 's'}: ${r.findings.map((f) => f.title).join('; ')}` : 'Codex approved it and said nothing.'))
 }
 
+const stageNames = ['Baseline', 'Plan', 'Plan review', 'Build', 'Tests', 'Review', 'Decision']
+const stages = ORDER.map((id, i) => {
+  const button = make('button', { type: 'button', onclick: () => {
+    if (!run) return
+    stopPlaying()
+    moment = run.frames.map(frame => frame.station).lastIndexOf(id)
+    show()
+  } }, make('span'), stageNames[i])
+  $('stages').append(button)
+  return button
+})
+
+function showWorkflow(f, live, working) {
+  $('project-name').textContent = run.project
+  $('run-mode').textContent = live ? (WORDS[run.status]?.[0] || run.status) : 'Replay · ' + clock(f.at)
+  $('revision').textContent = f.commit ? 'Commit ' + f.commit : 'No commit yet'
+  const history = live ? run.frames : run.frames.slice(0, moment + 1)
+  stages.forEach((button, i) => {
+    const id = ORDER[i], current = f.station === id
+    const visited = history.some(frame => frame.station === id)
+    const passed = f.passed[id] === true
+    const state = current ? 'current' : passed ? 'passed' : visited ? 'visited' : 'pending'
+    button.className = state
+    button.disabled = !run.frames.some(frame => frame.station === id)
+    button.firstChild.textContent = passed ? '✓' : String(i + 1)
+    button.title = button.disabled ? 'No recorded event' : 'Show latest ' + stageNames[i] + ' event'
+    button.setAttribute('aria-label', stageNames[i] + ', ' + state + '. ' + button.title)
+  })
+  const cards = ['claude', 'codex'].map((who, i) => {
+    const active = f.who === who && working
+    const last = history.filter(frame => frame.who === who).pop()
+    const text = f.who === who && (active || !live) ? f.text : last?.text || 'Waiting for first turn'
+    return make('div', { class: who + (active ? ' active' : '') },
+      make('b', {}, i ? 'Codex' : 'Claude'), make('small', {}, active ? 'Working' : last ? 'Last event' : 'Idle'),
+      make('p', {}, text))
+  })
+  $('agents').replaceChildren(...cards, make('div', { class: 'checks-summary' },
+    make('b', {}, 'Review'), make('small', {}, live ? 'Current' : 'At this event'),
+    make('p', {}, f.open + ' open ' + (f.open === 1 ? 'finding' : 'findings'))))
+}
+
 function show() {
   const live = moment < 0, f = live ? run.live : run.frames[moment], working = live && run.status === 'running' && f.mood === 'work'
   document.body.classList.toggle('past', !live)
-  $('title').textContent = `${run.title} (${run.project})`
+  $('title').textContent = run.title
+  showWorkflow(f, live, working)
   if ($('headline').textContent !== f.text) $('headline').textContent = f.text
   $('headline').setAttribute('aria-live', live ? 'polite' : 'off')
   showDetail()
   document.title = `${live && ['ready', 'needs_you'].includes(run.status) ? 'Needs you: ' : ''}${run.title}`
-  showScene(f, working || playing)
+  if ($('railway').open) showScene(f, working || playing)
+  $('play').disabled = $('scrub').disabled = !run.frames.length
   $('scrub').max = Math.max(0, run.frames.length)
   $('scrub').value = live ? run.frames.length : moment
   $('scrub').setAttribute('aria-valuetext', f.text)
@@ -314,6 +362,13 @@ function showStory() {
     make('button', { class: 'moment', type: 'button', 'data-key': `moment ${i}`, onclick: () => { stopPlaying(); moment = i; show() } },
       make('time', { datetime: f.at }, clock(f.at)), make('span', {}, make('b', { class: f.mood }, f.text), f.detail && make('small', {}, f.detail))))))
   if (told >= 0 && run.frames.length > told) for (const el of [...$('story').querySelectorAll('.moment')].slice(told)) once(el, 'arrived')
+  const log = $('story').querySelector('ol')
+  if (moment < 0 && !log.contains(document.activeElement) && (told < 0 || log.dataset.follow !== 'off')) {
+    log.scrollTop = log.scrollHeight
+  }
+  log.onscroll = () => {
+    log.dataset.follow = log.scrollHeight - log.clientHeight - log.scrollTop < 5 ? 'on' : 'off'
+  }
   told = run.frames.length
   const list = $('next').querySelector('ul')
   $('next').hidden = !run.next.length || run.status === 'ready' || run.choices.length > 0
@@ -427,8 +482,10 @@ async function loadDiff() {
   if (tab === 'diff') showPanel()
 }
 
+$('railway').ontoggle = () => { if (run && $('railway').open) show() }
 function stopPlaying() { clearInterval(playing); playing = 0 }
 $('play').onclick = () => {
+  if (!run || !run.frames.length) return
   if (playing) { stopPlaying(); return show() }
   if (moment < 0) moment = 0
   playing = setInterval(() => { if (++moment >= run.frames.length) { stopPlaying(); moment = -1 } show() }, 2600)
@@ -443,7 +500,16 @@ document.querySelector('[role=tablist]').onkeydown = (e) => {
 }
 
 const message = (title, ...lines) => { $('main').hidden = $('lists').hidden = $('evals').hidden = true; $('empty').hidden = false; $('empty').replaceChildren(make('h1', {}, title), ...lines.map((l) => make('p', {}, l))) }
-function choose(id) { if (id === chosen) return; stopPlaying(); chosen = id; moment = -1; place = null; before = null; told = -1; run = null; change = null; seen = ''; update() }
+$('nav-toggle').onclick = () => {
+  const expanded = $('nav-toggle').getAttribute('aria-expanded') === 'true'
+  $('nav-toggle').setAttribute('aria-expanded', String(!expanded))
+}
+$('navigation').addEventListener('click', e => {
+  if (e.target.closest('button')) $('nav-toggle').setAttribute('aria-expanded', 'false')
+})
+
+let followProject = null
+function choose(id) { followProject = null; if (id === chosen) return; document.body.classList.remove('past'); stopPlaying(); chosen = id; moment = -1; place = null; before = null; told = -1; run = null; change = null; seen = ''; update() }
 
 let told = -1, seen = '', seenRuns = '', busy = false
 async function update() {
@@ -451,6 +517,10 @@ async function update() {
   busy = true
   try {
     ;[runs, lists, evals] = await Promise.all([get('/api/runs'), get('/api/lists'), get('/api/evals')])
+    if (followProject) {
+      const current = lists.find(l => l.project === followProject)?.items.find(i => i.state === 'doing')
+      if (current && runs.some(r => r.id === current.run)) choose(current.run)
+    }
     if (chosen === LISTS && !lists.length) chosen = ''
     if (!runs.length && lists.length && chosen !== EVALS) chosen = LISTS
     if (!evals.some((e) => e.id === picked)) picked = ''

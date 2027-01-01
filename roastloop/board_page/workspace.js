@@ -123,6 +123,7 @@
     pause.textContent = state.planning ? 'Cancel planning' : 'Pause after run'
     start.disabled = busy || state.active || state.stopped || (!items.length && !checkPending)
     start.textContent = checkPending && !items.length ? 'Resume goal checks' : 'Start queue'
+    if (!state.active && !state.queues[followProject]?.some(i => i.state === 'doing')) followProject = null
     const running = state.active && !['doctor', 'image'].includes(state.mode)
     start.hidden = step.hidden = state.active || state.stopped
     step.disabled = start.disabled || !items.length
@@ -146,6 +147,7 @@
     goals.replaceChildren(make('h2', {}, 'Goal checks'), ...results.slice().reverse().map(goalResult))
     queue.replaceChildren(...items.map((i, index) => make('li', {},
       make('small', {}, [i.goal, i.depth ? 'Follow-up to #' + i.parent : '', i.state].filter(Boolean).join(' · ')), details(i),
+      i.state === 'doing' && i.run && button('View run', () => { choose(i.run); dialog.close() }),
       i.state === 'todo' && !state.active && index > 0 && button('Move to front', () => send('prioritize', {id: i.id})),
       i.state === 'todo' && !state.active && button('Remove', () => send('remove', {id: i.id})))))
     if (!items.length) queue.textContent = 'No pending tasks'
@@ -172,6 +174,7 @@
       if (!r.ok) throw new Error(body.error)
       if (body.closed) { document.body.replaceChildren(make('p', {}, 'Workspace closed. You can close this tab.')); return }
       state = body
+      if (action === 'start' || action === 'step') followProject = body.project
       if (action === 'register') {
         onboarding.open = false
         setup.open = true
