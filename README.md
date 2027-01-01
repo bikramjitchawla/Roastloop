@@ -70,15 +70,26 @@ Running the same command again reconnects to it. Keep the printed link private.
 Anyone with the link and local access can queue work and spend your agent budget.
 
 1. Choose a registered project. Its folder and project name must match.
-2. Enter a goal and one independently testable outcome per line (up to 20).
-   For example, enter “Improve the average function” and two lines describing
-   the expected results for empty input and for negative numbers.
-3. Select **Add to queue**. Check the entire project queue before starting.
-4. Select **Start queue**. Close the dialog to watch the board. You can close
-   the tab and terminal while the worker runs. Keep the computer awake.
+2. Enter a goal, for example “Return zero for empty averages and cover
+   negative numbers and missing values with regression tests”.
+3. Select **Plan with Claude and Codex**. This spends agent budget. Claude
+   inspects a tested copy of the project and proposes up to 20 tasks.
+   Codex checks the scope, order and test criteria. A rejected task sends the
+   full proposal back for revision within your configured limits.
+4. Expand each reviewed task to see its approach, expected files, prerequisites,
+   acceptance criteria and review. A successful plan adds the whole batch to
+   the idle queue. You can also use **Write tasks manually** and enter one
+   testable outcome per line without spending agent budget on planning.
+5. Check the entire queue and select **Start queue**. Close the dialog to
+   watch the board. You can close the tab and terminal while the worker runs.
+   Keep the computer awake.
 
-Each line becomes a separate task and its acceptance criterion. Tasks share
-the goal and run in order. The worker uses your existing project settings,
+Planning requires an existing source reference for every task. It stops on
+unresolved review findings, a moved base during planning or exhausted limits.
+Use **Cancel planning** to stop a planning pass. Removing a prerequisite
+blocks its dependents. Remove or replan them before continuing.
+
+Tasks share the goal and run in order. The worker uses your existing project settings,
 including any automatic approvals, pushes or deployments you enabled.
 It waits for required decisions and integration before starting the next task.
 Use the commands shown on the board for human decisions and landing changes.

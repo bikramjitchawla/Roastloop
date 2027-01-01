@@ -326,3 +326,53 @@ def test_a_size_limit_of_your_own_holds_for_ideas_too(bench):
     for settings, kept in (("", 1), ("[limits]\ndiff_lines = 100", 0)):
         b = bench(f"size{kept}", settings).ideas([idea(size=101)], [check(1)])
         assert len(Search(load(b.file), lambda text: None).run()) == kept
+
+
+def roadmap_item(title="Cover empty input", depends_on=None, **kw):
+    return idea(title, depends_on=depends_on or [], **kw)
+
+
+def test_goal_review_revises_whole_plan_before_queueing(bench):
+    from roastloop.roadmap import Planner
+    b = bench()
+    first = roadmap_item()
+    second = roadmap_item("Handle missing values", [1], done=["Ignore missing values"])
+    b.answers([{"answer": {"ideas": [first]}}, {"answer": {"ideas": [first, second]}}],
+              [{"answer": {"checks": [check(1, "drop", reason="Missing null case")]}},
+               {"answer": {"checks": [check(1), check(2)]}}])
+    result = Planner(load(b.file), "Improve averages").run()
+    assert "Missing null case" in b.prompts("claude")[1]
+    assert len(result) == 2 and len(b.prompts("codex")) == 2
+    a, c = b.items("todo")
+    assert c["depends_on"] == [a["id"]] and c["goal_id"] == a["id"]
+    assert "Ignore missing values" in todo.brief(c)
+    assert "Improve averages" in todo.brief(a) and "test_stats.py" in todo.brief(a)
+    todo.skip(b.name, [a["id"]], "removed")
+    with pytest.raises(store.RunError, match="prerequisite"):
+        b.look().look()
+
+
+def test_plan_cannot_publish_partial_rejection(bench):
+    from roastloop.roadmap import Planner
+    b = bench(settings="[limits]\ndesign_rounds = 0")
+    b.ideas([roadmap_item(), roadmap_item("Check zeros")], [check(1), check(2, "drop")])
+    with pytest.raises(store.RunError, match="review"):
+        Planner(load(b.file), "Check edge cases").run()
+    assert not b.items()
+
+
+def test_unrelated_commit_does_not_satisfy_roadmap_dependency(bench):
+    from roastloop.roadmap import Planner
+    b = bench().ideas([roadmap_item(), roadmap_item("Handle missing values", [1])],
+                      [check(1), check(2)]).a_run()
+    Planner(load(b.file), "Improve averages").run()
+    worker = b.look()
+    assert worker.look() == "worked"
+    run, = store.runs()
+    controller.approve(run, run.state["head"])
+    controller.gitops._git(["-C", str(b.repo), "-c", "user.name=demo", "-c", "user.email=demo@localhost",
+                            "commit", "--allow-empty", "-m", "Unrelated"])
+    assert worker.look() == "worked"
+    with pytest.raises(store.RunError, match="missing approved commit"):
+        worker.look()
+    assert len(store.runs()) == 1

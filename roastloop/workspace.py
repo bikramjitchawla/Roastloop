@@ -10,7 +10,7 @@ import threading
 import time
 import webbrowser
 
-from . import board, cli, config, gitops, report, store, todo
+from . import board, cli, config, gitops, report, roadmap, store, todo
 from .store import RunError
 
 
@@ -26,6 +26,7 @@ class Jobs:
         self.pause = threading.Event()
         self.thread = None
         self.closing = False
+        self.planning = False
         self.name = ""
         self.message = "Idle"
 
@@ -34,9 +35,9 @@ class Jobs:
 
     def snapshot(self):
         names = registered()
-        queues = {n: [{k: i.get(k) for k in ("id", "goal", "title", "state", "run", "note")}
+        queues = {n: [{k: i.get(k) for k in ("id", "goal", "title", "state", "run", "note", "why", "files", "done", "review", "risk", "depends_on")}
                       for i in todo.read(n)["items"] if i["state"] in ("todo", "doing")] for n in names}
-        return dict(queues=queues, active=self.active(), project=self.name, message=self.message,
+        return dict(queues=queues, active=self.active(), planning=self.planning and self.active(), project=self.name, message=self.message,
                     stopped=(store.home() / "STOP").exists())
 
     def command(self, data):
@@ -58,24 +59,35 @@ class Jobs:
             if action == "queue":
                 todo.add_goal(name, data.get("goal"), data.get("tasks"))
                 return
-            if action != "start" or self.active():
+            if action not in ("start", "plan") or self.active():
                 raise RunError("unknown action or queue already active")
             if (store.home() / "STOP").exists():
                 raise RunError("global STOP is in place")
             project = config.load(cli.project_file(name))
             if project.name != name:
                 raise RunError("project folder and configured name must match")
-            self.name, self.message = name, "Starting"
+            goal = roadmap.goal_text(data.get("goal")) if action == "plan" else None
+            self.planning = bool(goal)
+            self.name, self.message = name, "Checking the project" if goal else "Starting"
             self.pause.clear()
-            self.thread = threading.Thread(target=self.run, args=(project,), daemon=False)
+            self.thread = threading.Thread(target=self.run, args=(project, goal), daemon=False)
             self.thread.start()
 
     def say(self, text):
         self.message = report.clean(text).strip()
 
-    def run(self, project):
+    def run(self, project, goal=None):
         try:
             with todo.one_at_a_time(project.name):
+                if goal:
+                    if any(i.get("goal") == goal and i["state"] in todo.OPEN for i in todo.read(project.name)["items"]):
+                        raise RunError("this goal is already in the queue")
+                    if project.verify.isolation == "container":
+                        cli._need_image(project)
+                    planner = roadmap.Planner(project, goal, self.say, self.pause.is_set)
+                    tasks = planner.run()
+                    self.say(f"Reviewed and queued {len(tasks)} tasks. Claude estimate ${planner.usd:.2f}. Select Start queue to run.")
+                    return
                 worker = todo.Worker(project, cli._begin, cli.work, self.say)
                 while not self.pause.is_set():
                     if (store.home() / "STOP").exists():

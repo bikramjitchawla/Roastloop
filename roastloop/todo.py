@@ -84,6 +84,17 @@ def add_goal(name: str, goal: str, tasks: list[str]) -> None:
                            "done": [line(task)], "by": "you"}, "todo")
 
 
+def add_roadmap(name: str, goal: str, commit: str, tasks: list[dict]) -> list[dict]:
+    """Translate plan positions into stable queue IDs in one write."""
+    with change(name) as data:
+        group = data["next"]
+        if any(i.get("goal") == goal and i["state"] in OPEN for i in data["items"]):
+            raise RunError("this goal is already in the queue")
+        return [_append(data, {**task, "goal_id": group, "goal": goal, "planned_at": commit,
+                               "depends_on": [group + n - 1 for n in task["depends_on"]],
+                               "by": "planner"}, "todo") for task in tasks]
+
+
 def _append(data: dict, item: dict, state: str) -> dict:
     item = {"kind": "", "why": "", "file": "", "line": 0, "quote": "", "size": 0, "risk": "", "protected": False, "note": "", "run": "",
             **item, "id": data["next"], "state": state, "at": store.now()}
@@ -133,6 +144,8 @@ def skip(name: str, numbers: list[int], why: str) -> list[dict]:
 
 def brief(item: dict) -> str:
     where = f"\n\nWhere: {item['file']} line {item['line']}, `{item['quote']}`" if item["file"] else ""
+    if item.get("by") == "planner":
+        where += f"\n\nGoal: {item['goal']}\nExpected files: {', '.join(item['files'])}"
     return f"# {line(item['title'], 100)}\n\n{line(item['why'], 1000)}{where}\n\n## Done when\n\n" + "\n".join(f"- {line(d)}" for d in item["done"]) + "\n"
 
 
@@ -235,6 +248,18 @@ class Worker:
         item = next((i for i in read(name)["items"] if i["state"] == "todo"), None)
         if not item:
             return self._end("the to-do list is done" if self.did else "nothing is on the to-do list")
+        if item.get("depends_on"):
+            data = read(name)
+            _, tip = gitops.resolve(self.project.repo, self.project.base)
+            for number in item["depends_on"]:
+                previous = _item(data, number)
+                if previous["state"] != "done" or previous["note"] not in ("approved", "pushed", "deployed"):
+                    raise RunError(f"task {item['id']} needs completed prerequisite {number}")
+                prior = store.find(previous["run"])
+                approved = (prior.state.get("approval") or {}).get("commit")
+                if (prior.state["status"] != "approved" or not approved or approved != prior.state["head"]
+                        or prior.audit() or not ship._has(self.project, approved, tip)):
+                    raise RunError(f"missing approved commit for prerequisite {number} on {self.project.base}")
         rest, why = left(self.project)
         if why:
             return self._wait(f"tomorrow: {why}")

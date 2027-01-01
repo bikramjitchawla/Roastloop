@@ -114,3 +114,24 @@ def test_reconnect_after_launcher_exits(lab, monkeypatch):
                 break
             time.sleep(.05)
         assert not (store.home() / "workspace.url").exists()
+
+
+def test_workspace_plans_without_starting_implementation(web):
+    path = cli.projects() / "demo" / "scenario.json"
+    idea = {"title": "Handle empty input", "kind": "bug", "why": "Prevent division by zero",
+            "file": "stats.py", "line": 1, "quote": "def average(numbers):", "files": ["stats.py"],
+            "size": 3, "risk": "low", "done": ["Empty input returns zero"], "depends_on": []}
+    check = {"id": 1, "verdict": "keep", "reason": "Confirmed division", "worth": "high", "risk": "low"}
+    path.write_text(json.dumps({"claude": [{"answer": {"ideas": [idea]}}], "codex": [{"answer": {"checks": [check]}}]}))
+    data = {"project": "demo", "action": "plan", "goal": "Fix averages"}
+    assert web(dict(data, goal=""))[0] == 400
+    assert web(data)[0] == 200
+    for _ in range(200):
+        state = web()[1]
+        if not state["active"]:
+            break
+        time.sleep(.05)
+    assert "Reviewed" in state["message"], state
+    task, = state["queues"]["demo"]
+    assert task["done"] == idea["done"] and task["review"] == check["reason"]
+    assert not store.runs()

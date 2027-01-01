@@ -8,6 +8,7 @@
   const error = make('p', {role: 'alert'})
   const queue = make('ol')
   const add = button('Add to queue', () => send('queue', {goal: goal.value, tasks: tasks.value.split('\n').filter(t => t.trim())}))
+  const plan = button('Plan with Claude and Codex', () => send('plan', {goal: goal.value}))
   const start = button('Start queue', () => send('start'))
   const pause = button('Pause after run', () => send('pause'))
   const quit = button('Shut down workspace', () => send('quit'))
@@ -16,14 +17,25 @@
     make('div', {}, make('h1', {}, 'Workspace'), button('Close', () => dialog.close())),
     make('label', {}, 'Project', project),
     make('label', {}, 'Goal', goal),
-    make('label', {}, 'One independently testable task per line', tasks),
-    make('div', {}, add), error,
+    make('div', {}, plan),
+    make('p', {}, 'Uses your agent budget. Review the proposed tasks here before starting the queue.'),
+    make('details', {}, make('summary', {}, 'Write tasks manually'), make('label', {}, 'One testable outcome per line', tasks), add),
+    error,
     make('h2', {}, 'Project queue'), queue, message,
     make('p', {}, 'Start runs the full queue in order. Your agent costs, approval rules and any configured automatic shipping apply.'),
     make('div', {}, start, pause, quit))
   $('brand').after(opener)
   document.body.append(dialog)
   let state, busy = false, version = 0
+  let previousQueue
+  function details(i) {
+    if (!i.review) return make('p', {}, i.title)
+    return make('details', {}, make('summary', {}, '#' + i.id + ' · ' + i.title),
+      make('p', {}, i.why), make('p', {}, 'Files · ' + i.files.join(', ')),
+      i.depends_on.length && make('p', {}, 'Requires · ' + i.depends_on.map(id => '#' + id).join(', ')) || null,
+      make('strong', {}, 'Done when'), ...i.done.map(d => make('p', {}, '• ' + d)),
+      make('p', {}, 'Codex · ' + i.risk + ' risk · ' + i.review))
+  }
   function render() {
     if (!state) return
     const names = Object.keys(state.queues)
@@ -37,12 +49,17 @@
     message.textContent = !names.length ? 'Register a project with roastloop init to begin.' :
       state.stopped ? 'Global STOP is in place.' : [state.project, state.message].filter(Boolean).join(' · ')
     add.disabled = busy || !names.length
+    plan.disabled = busy || state.active || state.stopped || !names.length
+    pause.textContent = state.planning ? 'Cancel planning' : 'Pause after run'
     start.disabled = busy || state.active || state.stopped || !items.length
     pause.disabled = busy || !state.active
     quit.disabled = busy || state.active
     opener.textContent = state.active ? 'Workspace · ' + state.project : 'Open workspace'
+    const signature = JSON.stringify([project.value, items, state.active])
+    if (signature === previousQueue) return
+    previousQueue = signature
     queue.replaceChildren(...items.map(i => make('li', {},
-      make('small', {}, [i.goal, i.state].filter(Boolean).join(' · ')), make('p', {}, i.title),
+      make('small', {}, [i.goal, i.state].filter(Boolean).join(' · ')), details(i),
       i.state === 'todo' && !state.active && button('Remove', () => send('remove', {id: i.id})))))
     if (!items.length) queue.textContent = 'No pending tasks'
   }

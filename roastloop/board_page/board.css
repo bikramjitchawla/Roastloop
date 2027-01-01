@@ -227,3 +227,6 @@ dl { margin: 0; } dt:first-child { margin-top: 0; }
 #workspace [role=alert] { color: var(--stop); }
 #workspace div > button:first-child { background: var(--ink); color: var(--panel); }
 #workspace button:disabled { opacity: .5; cursor: default; }
+#workspace summary { cursor: pointer; font-weight: 600; padding: 6px 0; }
+#workspace > details { margin-top: 12px; }
+#workspace li details p { font-size: .94rem; margin: 6px 0; }

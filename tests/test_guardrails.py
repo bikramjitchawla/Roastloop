@@ -921,3 +921,17 @@ def test_workspace_cannot_lift_a_run_stop(lab, steps):
     jobs.run(config.load(lab.file))
     assert stop.exists() and "stopped" in jobs.message
     assert todo.read("demo")["items"][1]["state"] == "todo"
+
+
+@pytest.mark.parametrize("change", [{"depends_on": [1]}, {"file": ".env"}, {"files": ["../other"]},
+                                     {"done": []}, {"quote": "a nonexistent function"}])
+def test_invalid_roadmap_never_reaches_queue(lab, change):
+    from roastloop.roadmap import Planner
+    task = {"title": "Check average", "kind": "bug", "why": "empty list", "file": "stats.py", "line": 1,
+            "quote": "def average(numbers):", "files": ["stats.py"], "size": 5, "risk": "low",
+            "done": ["handles empty lists"], "depends_on": [], **change}
+    file = demo.project(lab.folder / "p", {"claude": [{"answer": {"ideas": [task]}}], "codex": []},
+                        {"stats.py": demo.CODE}, "[limits]\nretries = 0")
+    with pytest.raises(RunError):
+        Planner(config.load(file), "Improve averages").run()
+    assert not todo.read("demo")["items"] and not lab.calls("codex")

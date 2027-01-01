@@ -54,9 +54,13 @@ class Search:
     def stop(self) -> bool:
         return (store.home() / "STOP").exists()
 
+    def _before_call(self, who: str) -> float:
+        return self.project.limits.claude_usd_per_call
+
     def _ask(self, who: str, name: str, prompt: str, form: dict, ws: Workspace, check=lambda v: []) -> dict:
         limits, error = self.project.limits, ""
         for n in range(limits.retries + 1):
+            allowance = self._before_call(who)
             step = self.folder / f"{name}-{n + 1}"
             step.mkdir()
             text = prompt + (f"\n\n## Your last answer could not be used\n\n{error}\n" if error else "")
@@ -66,7 +70,7 @@ class Search:
                 if why:
                     raise RunError(why)
                 a = agents.ask_claude(self.project, text, form, ws.tree, step / "raw", False, self.project.claude.design_model,
-                                      min(limits.claude_usd_per_call, rest), self.stop)
+                                      min(allowance, rest), self.stop)
                 self.usd = round(self.usd + a.usd, 4)
                 with todo.change(self.project.name) as data:
                     data["spent"].append({"at": store.now(), "usd": a.usd})
