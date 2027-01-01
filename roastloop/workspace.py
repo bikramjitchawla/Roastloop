@@ -25,11 +25,11 @@ def registered():
 class Jobs:
     """One active queue per workspace. The existing project lock also excludes CLI workers."""
     def __init__(self):
-        self.lock = threading.Lock()
+        self.lock = threading.RLock()
         self.pause = threading.Event()
         self.interrupt = threading.Event()
         self.thread = None
-        self.delivery = None
+        self.deliveries = {}
         self.closing = False
         self.planning = False
         self.name = ""
@@ -114,41 +114,69 @@ class Jobs:
                 self.checkpoint(project, "paused" if self.pause.is_set() else "idle")
 
     def approve_and_deliver(self, run, expected):
-        """Reserve delivery before approving. Never wait for quiet hours in HTTP."""
+        """Keep delivery and its stop signal independent of the foreground worker."""
+        name = expected["project"]["name"]
+        delivery = SimpleNamespace(stop=threading.Event(), message=f"Delivering {name}", parked=None)
+
+        def on_wait(until):
+            with self.lock:
+                delivery.message = f"Deploy of {name} waits until {until:%H:%M}" if until else f"Deploying {name}"
+                if (until and self.name == name and self.mode == "queue" and self.active()
+                        and not self.pause.is_set() and any(item["state"] == "doing" and item["run"] == expected["id"]
+                                                          for item in todo.read(name)["items"])):
+                    delivery.parked = self.thread
+                    self.pause.set()  # release the queue lock while waiting for quiet hours
+
         def deliver():
+            error = "Delivery interrupted. Check the run before continuing."
             try:
-                cli.cmd_ship(SimpleNamespace(run=expected["id"]), interrupt=self.interrupt)
+                cli.cmd_ship(SimpleNamespace(run=expected["id"]), interrupt=delivery.stop, on_wait=on_wait)
+                error = ""
             except (RunError, config.ConfigError, gitops.GitError, OSError, ValueError, subprocess.TimeoutExpired) as exc:
-                self.say(f"Approval recorded. Delivery failed: {exc}")
+                error = f"Approval recorded. Delivery failed: {exc}"
+            finally:
+                if delivery.parked:
+                    delivery.parked.join()
+                with self.lock:
+                    del self.deliveries[name]
+                    if self.name == name and not self.active():
+                        self.say(error or f"Delivery of {name} finished")
+                    # Resume only the queue we parked, never replace a newer user operation.
+                    if (not error and delivery.parked and delivery.parked is self.thread
+                            and not delivery.stop.is_set() and not (store.home() / "STOP").exists()):
+                        try:
+                            self.command(dict(action="start", project=name))
+                        except (RunError, config.ConfigError, OSError) as exc:
+                            self.say(f"Delivery finished. Queue paused: {exc}")
 
         with self.lock:
-            if self.closing or (self.delivery and self.delivery.is_alive()):
-                raise RunError("workspace closing or another delivery is in progress")
-            name = expected["project"]["name"]
-            if self.active():
-                if self.name != name or self.mode in ("doctor", "image") or self.interrupt.is_set():
-                    raise RunError("finish the active workspace operation before delivery")
-            else:
-                self.name, self.planning = name, False
-                self.interrupt.clear()
+            if self.closing or name in self.deliveries:
+                raise RunError("workspace closing or this project already has a delivery")
+            if self.active() and self.name == name and (self.mode in ("doctor", "image") or self.interrupt.is_set()):
+                raise RunError("finish the active workspace operation before delivery")
             controller.approve(run, expected["head"], expected=expected)
-            self.delivery = threading.Thread(target=deliver, daemon=False)
+            delivery.thread = threading.Thread(target=deliver, daemon=False)
+            self.deliveries[name] = delivery
             try:
-                self.delivery.start()
+                delivery.thread.start()
             except RuntimeError as exc:
+                del self.deliveries[name]
                 raise RunError(f"Approved. Delivery could not start. Run roastloop ship {expected['id']}") from exc
 
     def active(self):
-        return any(t and t.is_alive() for t in (self.thread, self.delivery))
+        return bool(self.thread and self.thread.is_alive())
 
     def snapshot(self):
         names = registered()
         items = {n: todo.read(n)["items"] for n in names}
         queues = {n: [{k: i.get(k) for k in ("id", "goal", "title", "state", "run", "note", "why", "files", "done", "review", "risk", "depends_on", "depth", "parent")}
                       for i in items[n] if i["state"] in ("todo", "doing")] for n in names}
-        return dict(queues=queues, goals={n: goals.summary(items[n]) for n in names},
+        with self.lock:
+            deliveries = {name: job.message for name, job in self.deliveries.items()}
+            message = self.message if self.active() or not deliveries else next(iter(deliveries.values()))
+        return dict(deliveries=deliveries, queues=queues, goals={n: goals.summary(items[n]) for n in names},
                     diagnostics=self.diagnostics.copy(), heartbeat=self.beat, mode=self.mode,
-                    active=self.active(), planning=self.planning and self.active(), project=self.name, message=self.message,
+                    active=self.active(), planning=self.planning and self.active(), project=self.name, message=message,
                     stopped=(store.home() / "STOP").exists())
 
     def command(self, data):
@@ -171,8 +199,19 @@ class Jobs:
                 self.interrupt.set()
                 self.pause.set()
                 self.checkpoint(None, "paused")
+                for delivery in self.deliveries.values():
+                    delivery.stop.set()
                 self.say("Global STOP is in place")
                 return
+            if action == "interrupt" and name is None and not self.active() and len(self.deliveries) == 1:
+                name = next(iter(self.deliveries))
+            if action in ("interrupt", "stop-delivery") and name in self.deliveries:
+                self.deliveries[name].stop.set()
+                self.deliveries[name].message = f"Stopping delivery of {name}"
+                if action == "stop-delivery" or name != self.name or not self.active():
+                    return
+            if action == "stop-delivery":
+                raise RunError("delivery already finished")
             if action in ("pause", "interrupt"):
                 if name is not None and name != self.name:
                     raise RunError("select the active project first")
@@ -190,7 +229,8 @@ class Jobs:
             if name not in registered():
                 raise RunError("select a registered project")
             if action == "ask":
-                activity = self.message if name == self.name else "Idle"
+                activity = self.deliveries[name].message if name in self.deliveries else (
+                    self.message if name == self.name else "Idle")
                 return conversation.answer(config.load(cli.project_file(name)), data.get("text"), activity)
             if action == "prioritize" and type(data.get("id")) is int:
                 if self.active():
@@ -204,6 +244,8 @@ class Jobs:
             if action == "queue":
                 todo.add_goal(name, data.get("goal"), data.get("tasks"))
                 return
+            if action in ("start", "step") and name in self.deliveries:
+                raise RunError("wait for this project's delivery before starting its queue")
             if action not in ("start", "step", "plan", "doctor", "image") or self.active():
                 raise RunError("unknown action or queue already active")
             if (store.home() / "STOP").exists():
@@ -349,8 +391,8 @@ class Handler(board.Handler):
                     return self._json(discovery.scan(config.load(cli.project_file(data["project"]))))
                 if data == {"action": "quit"}:
                     with self.server.jobs.lock:
-                        if self.server.jobs.active():
-                            raise RunError("pause the queue and wait for the run to finish first")
+                        if self.server.jobs.active() or self.server.jobs.deliveries:
+                            raise RunError("pause the queue and wait for delivery to finish first")
                         self.server.jobs.closing = True
                     self._json({"closed": True})
                     return self.server.shutdown()

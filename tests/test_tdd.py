@@ -185,12 +185,32 @@ def test_the_board_tells_the_story(lab, steps):
         assert board.row(lab.run)["station"] == "build" and "writing the tests first" in board._live(lab.run, 0)["text"]
 
 
-def test_taking_out_loop_increment_times_out_and_counts_as_noticed(lab, steps, monkeypatch):
-    source = ("def average(numbers):\n    i = 0\n    while i < len(numbers):\n"
-              "        i += 1\n        pass\n    return sum(numbers) / i if i else 0.0\n")
-    steps["claude"][2]["write"]["stats.py"] = source
-    steps["codex"][1] = steps["codex"][0]
-    monkeypatch.setattr(tdd, "places", lambda *args: [
-        dict(file="stats.py", start=4, count=1, old=[], line=4, text="i += 1")])
+def test_hanging_new_test_is_rewritten_before_build(lab, steps):
+    steps["claude"].insert(1, {"write": {"test_stats.py": demo.TEST + "\nwhile True: pass\n"},
+                               "answer": {"summary": "Try a test", "responses": []}})
     assert lab.start(steps, "[limits]\nverify_minutes = 0.025\n" + ON) == "ready"
-    assert lab.s["unnoticed"] == {"tried": 1, "left": 0, "places": []}
+    assert "the tests do not come to an end" in lab.calls("claude")[2]["prompt"]
+    assert "while True" not in Workspace(lab.run.folder, lab.s["branch"]).show(lab.s["head"], "test_stats.py")
+
+
+def regression_case(lab, failure):
+    # The old code hangs or exits only for the new test. Git finds one real replacement.
+    old = demo.SECOND.replace("return 0.0", failure)
+    scenario = demo.scenario()
+    scenario["claude"][1]["write"]["stats.py"] = demo.SECOND
+    scenario["codex"][1] = scenario["codex"][0]
+    assert lab.start(scenario, "[limits]\nverify_minutes = 0.025",
+                     {"stats.py": old, "test_stats.py": demo.TEST}) == "ready"
+    return (config.load(lab.file), Workspace(lab.run.folder, lab.s["branch"]), lab.s["base"], lab.s["head"])
+
+
+def test_timeout_without_the_fix_counts_as_a_failure(lab, tmp_path):
+    case = regression_case(lab, "while True: pass")
+    assert tdd.fails_without(*case, tmp_path, lambda: False)
+
+
+@pytest.mark.parametrize("failure", ["while True: pass", "import os; os.kill(os.getpid(), 9)",
+                                     "import os; os._exit(137)", "import os; os._exit(143)"])
+def test_mutation_hang_or_kill_is_noticed(lab, tmp_path, failure):
+    case = regression_case(lab, failure)
+    assert tdd.unnoticed(*case, tmp_path, lambda: False) == {"tried": 1, "left": 0, "places": []}

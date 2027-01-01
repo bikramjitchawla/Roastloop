@@ -205,17 +205,94 @@ def test_workspace_approval_returns_while_deploy_waits(lab, ready, monkeypatch, 
     monkeypatch.setattr(ship, "ship", lambda run, **kw: real(run, sleep=pause, **kw))
     try:
         assert "background" in owner.decide(lab.run, dict(req, delivery=True), jobs)
-        assert waiting.wait(8) and jobs.active()
+        assert waiting.wait(8) and not jobs.active()
+        assert jobs.snapshot()["message"] == "Deploy of demo waits until 16:45"
         assert tip(ready.server) == head and not ready.target.exists()
         if stop:
             jobs.command(dict(action="interrupt", project="demo"))
     finally:
+        delivery = jobs.deliveries.get("demo")
         release.set()
-        if jobs.delivery:
-            jobs.delivery.join(10)
+        if delivery:
+            delivery.thread.join(10)
     assert not jobs.active()
     if stop:
         assert not ready.target.exists()
         assert "stopped before the deploy" in store.find(lab.s["id"]).state["ship"]["problem"]
     else:
         assert ready.target.read_text().splitlines()[0] == head
+
+
+@pytest.mark.parametrize("action", ["start", "plan", "doctor"])
+def test_waiting_deploy_releases_queue_and_has_its_own_stop(lab, ready, monkeypatch, action):
+    import threading
+    from roastloop import demo, owner, todo, workspace
+    head = ready('quiet = ["Mon-Fri 08:30-16:45"]')
+    path = demo.project(cli.projects() / "other", demo.scenario(), {"stats.py": demo.CODE})
+    path.write_text(path.read_text().replace('name = "demo"', 'name = "other"'))
+    (cli.projects() / "demo").mkdir(exist_ok=True)
+    (cli.projects() / "demo" / "project.toml").write_text(lab.file.read_text())
+    todo.add("demo", "Handle empty input", ["No exception"])
+    with todo.change("demo") as data:
+        data["items"][0].update(state="doing", run=lab.s["id"])
+    jobs = workspace.Jobs()
+    waiting, release, other_started, finish = (threading.Event() for _ in range(4))
+    real = ship.ship
+
+    def pause(seconds):
+        waiting.set()
+        assert release.wait(15)
+
+    def other(project, operation, goal):
+        assert project.name == "other" and operation == action
+        other_started.set()
+        assert finish.wait(15)
+
+    monkeypatch.setattr(ship, "quiet_until", lambda p: None if release.is_set() else datetime(2026, 12, 28, 16, 45))
+    monkeypatch.setattr(ship, "ship", lambda run, **kw: real(run, sleep=pause, **kw))
+    jobs.command(dict(action="start", project="demo"))
+    try:
+        req = dict(owner.review(lab.run), action="approve", confirm=head[:8], delivery=True)
+        owner.decide(lab.run, req, jobs)
+        assert waiting.wait(8)
+        jobs.thread.join(4)
+        assert not jobs.active()
+        monkeypatch.setattr(jobs, "_execute", other)
+        jobs.command(dict(action=action, project="other", goal="Fix averages"))
+        assert other_started.wait(3)
+        assert jobs.snapshot()["deliveries"]["demo"] == "Deploy of demo waits until 16:45"
+        jobs.command(dict(action="stop-delivery", project="demo"))
+        assert not jobs.interrupt.is_set() and not jobs.pause.is_set()
+    finally:
+        delivery = jobs.deliveries.get("demo")
+        release.set()
+        finish.set()
+        jobs.pause.set()
+        jobs.thread.join(5)
+        if delivery:
+            delivery.thread.join(5)
+    assert not ready.target.exists()
+    assert "stopped before the deploy" in store.find(lab.s["id"]).state["ship"]["problem"]
+
+
+def test_stop_wakes_real_quiet_hours_wait(lab, ready, monkeypatch):
+    import time
+    from roastloop import owner, workspace
+    head = ready('quiet = ["Mon-Fri 08:30-16:45"]')
+    jobs = workspace.Jobs()
+    monkeypatch.setattr(ship, "quiet_until", lambda p: datetime(2026, 12, 28, 16, 45))
+    req = dict(owner.review(lab.run), action="approve", confirm=head[:8], delivery=True)
+    owner.decide(lab.run, req, jobs)
+    try:
+        for _ in range(200):
+            if jobs.snapshot()["message"] == "Deploy of demo waits until 16:45":
+                break
+            time.sleep(.025)
+        assert jobs.snapshot()["message"] == "Deploy of demo waits until 16:45"
+        thread = jobs.deliveries["demo"].thread
+        jobs.command(dict(action="stop-delivery", project="demo"))
+        thread.join(2)
+        assert not thread.is_alive() and not ready.target.exists()
+        assert not jobs.snapshot()["deliveries"]
+    finally:
+        jobs.command(dict(action="stop-all"))

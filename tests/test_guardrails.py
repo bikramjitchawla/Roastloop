@@ -957,7 +957,7 @@ def test_stop_during_backoff_prevents_another_call(lab, steps, monkeypatch):
 
 def test_inconclusive_verification_never_proves_a_test(lab, steps, monkeypatch):
     from roastloop import tdd
-    result = {"ok": False, "checks": [{"timed_out": True, "exit": 1}]}
+    result = {"ok": False, "checks": [{"timed_out": False, "exit": 127}]}
     monkeypatch.setattr(verify, "run", lambda *args: result)
     with pytest.raises(verify.Inconclusive):
         tdd.fails_without(None, type("WS", (), {"changes": lambda *a: [], "with_old": lambda *a: "old"})(),
@@ -1134,12 +1134,36 @@ def test_hanging_change_returns_to_builder_before_review(lab, steps):
     assert lab.s["head"] == lab.s["verified"] == lab.s["reviewed"]
 
 
-def test_only_mutation_and_candidate_timeouts_are_failures():
-    for stage in ("baseline", "red", "verify", "mutation"):
+@pytest.mark.parametrize("code", [-9, 137, 143])
+def test_only_mutation_and_candidate_kills_are_failures(code):
+    result = {"ok": False, "checks": [{"timed_out": False, "exit": code}]}
+    for stage in ("verify", "mutation"):
+        assert verify.outcome(result, stage=stage) is False
+    for stage in ("baseline", "red", "without"):
         with pytest.raises(verify.Inconclusive):
-            verify.outcome({"ok": False, "checks": [{"timed_out": False, "exit": 137}]}, stage=stage)
+            verify.outcome(result, stage=stage)
+
+
+@pytest.mark.parametrize("code", [125, 126, 127])
+def test_command_errors_are_never_test_evidence(code):
+    for stage in ("baseline", "red", "without", "verify", "mutation"):
+        with pytest.raises(verify.Inconclusive):
+            verify.outcome({"ok": False, "checks": [{"timed_out": False, "exit": code}]}, stage=stage)
+
+
+def test_baseline_timeout_is_inconclusive():
     with pytest.raises(verify.Inconclusive):
         verify.outcome({"ok": False, "checks": [{"timed_out": True, "exit": -15}]}, stage="baseline")
+
+
+@pytest.mark.parametrize("code", [-9, 137, 143])
+def test_killed_candidate_returns_to_builder_with_log(lab, steps, code):
+    kill = "os.kill(os.getpid(), 9)" if code < 0 else f"os._exit({code})"
+    steps["claude"].insert(1, {"write": {"stats.py": f"import os\n{kill}\n"},
+                               "answer": {"summary": "Try a change", "responses": []}})
+    assert lab.start(steps) == "ready"
+    assert f"[exit {code}]" in lab.calls("claude")[2]["prompt"]
+    assert lab.s["verified"] == lab.s["reviewed"] == lab.s["head"]
 
 
 def test_agent_cannot_leave_an_unpairable_worker(lab, monkeypatch):

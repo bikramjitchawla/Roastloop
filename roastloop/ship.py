@@ -136,7 +136,7 @@ def held_back(run: Run) -> bool:
     return approval.get("by") == "rules" and bool(p["ship"]["deploy"]) and not p["auto"]["deploy"]
 
 
-def ship(run: Run, say=print, sleep=time.sleep, deploy: bool | None = None) -> None:
+def ship(run: Run, say=print, sleep=None, deploy: bool | None = None, *, on_wait=None) -> None:
     """Do what is still to be done. Safe to call again: finished parts are not repeated.
 
     `deploy=True` is your own word for a deploy that the rules hold back."""
@@ -156,7 +156,7 @@ def ship(run: Run, say=print, sleep=time.sleep, deploy: bool | None = None) -> N
             if project.ship.deploy and held_back(run) and not deploy:
                 say(f"- Not deployed: your rules allow only the push. To deploy it: roastloop ship {run.state['id']}")
             elif project.ship.deploy:
-                _deploy(run, project, approval["commit"], done, say, sleep)
+                _deploy(run, project, approval["commit"], done, say, sleep, on_wait)
         except (GitError, RunError) as e:
             done["problem"] = str(e)
             run.save()
@@ -225,16 +225,22 @@ def _push(run: Run, project: Project, commit: str, done: dict, say) -> None:
     say(f"- Pushed.{' But ' + note if note else ' Your checkout is up to date.'}")
 
 
-def _deploy(run: Run, project: Project, commit: str, done: dict, say, sleep) -> None:
+def _deploy(run: Run, project: Project, commit: str, done: dict, say, sleep, on_wait) -> None:
     if done["deployed"] == commit:
         return
     if until := quiet_until(project):
         say(f"- The deploy waits for the quiet hours to end at {until:%H:%M}. Leave this open, or press Ctrl+C and run `roastloop ship {run.state['id']}` later")
         run.event("deploy_waits", until=until.isoformat())
-        while quiet_until(project):
+        if sleep is None:
+            sleep = run.interrupt.wait if run.interrupt is not None else time.sleep
+        while until := quiet_until(project):
+            if on_wait:
+                on_wait(until)
             if run.stop_requested():
                 raise RunError("stopped before the deploy")
             sleep(15)
+        if on_wait:
+            on_wait(None)
     if run.stop_requested():
         raise RunError("stopped before the deploy: a STOP file is in place")
     if (tip := remote_tip(project, branch(project))) != commit:

@@ -120,8 +120,15 @@ Approval, rejection, answers and rulings compare the reviewed state under
 the run lock and respect stop files. Approval also requires confirmation of
 protected paths and configured delivery. The approval dialog opens the
 diff for the reviewed commit and warns if the preview is incomplete.
-The workspace tracks delivery in a background thread so quiet hours
-do not hold the HTTP request open. Manual landing stays in the CLI.
+Each delivery has its own thread and stop signal. During quiet hours the
+workspace shows the project and the wait end time. The queue waiting on
+that run releases its worker, so you can plan, check setup or run another
+project. **Stop delivery** cancels the waiting deployment without stopping
+another worker. **Stop all projects** signals both workers and deliveries.
+
+If no new worker has taken over, the paused queue resumes after successful
+delivery. If you started another operation, resume the original queue
+yourself when ready. Manual landing stays in the CLI.
 Stop requests cannot roll back an external operation that has already started.
 
 Model edits and project context changes require an idle queue. Discovery

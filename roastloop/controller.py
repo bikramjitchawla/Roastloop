@@ -254,6 +254,9 @@ class Controller:
         result = verify.run(self.project, self.ws, commit, step, self.run.stop_requested)
         (step / "log.txt").write_text(result["log"] + "\n", encoding="utf-8")
         self.run.record_file(step / "log.txt")
+        if any(check["timed_out"] for check in result["checks"]):
+            self.ws.reset(self.s["head"])
+            return self._tests_again("the tests do not come to an end")
         verify.outcome(result, stage="red")
         self.run.event("red", step=step.name, ok=not result["ok"], commit=commit)
         if result["ok"]:

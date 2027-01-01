@@ -369,7 +369,7 @@ def cmd_land(a) -> int:
     return 0
 
 
-def cmd_ship(a, *, interrupt=None) -> int:
+def cmd_ship(a, *, interrupt=None, on_wait=None) -> int:
     """Only an approved run gets anywhere here, so this may run unattended. A deploy that your rules hold back needs you."""
     run = store.find(a.run)
     run.interrupt = interrupt
@@ -377,7 +377,7 @@ def cmd_ship(a, *, interrupt=None) -> int:
     if held:
         require_person("deploying a change that your rules only allowed to be pushed")
     try:
-        ship.ship(run, deploy=True if held else None)
+        ship.ship(run, deploy=True if held else None, on_wait=on_wait)
     finally:
         if run.state.get("ship"):
             alerts.tell(run)

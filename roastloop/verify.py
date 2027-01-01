@@ -20,18 +20,18 @@ class Inconclusive(Exception):
 
 
 def outcome(result: dict, *, stage: str) -> bool:
-    """Only a candidate or an individual mutation can fail by hanging.
-
-    A baseline or red check needs a conclusive result before proceeding.
-    A timeout can itself cause a negative exit code, so check it first.
-    """
+    """Classify the command in context. A timeout can itself cause a signal exit."""
     for check in result["checks"]:
+        code = check["exit"]
         if check["timed_out"]:
-            if stage in ("verify", "mutation"):
+            if stage in ("verify", "mutation", "without"):
                 return False
             raise Inconclusive("verification timed out")
-        if check["exit"] < 0 or check["exit"] in (125, 126, 127, 137, 143):
-            raise Inconclusive(f"verification command could not finish (exit {check['exit']})")
+        killed = code < 0 or code in (137, 143)
+        if killed and stage in ("verify", "mutation"):
+            return False
+        if killed or code in (125, 126, 127):
+            raise Inconclusive(f"verification command could not finish (exit {code})")
     return result["ok"]
 
 

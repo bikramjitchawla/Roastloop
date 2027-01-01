@@ -57,11 +57,12 @@
       }), button('Cancel', clearReply))
     }
   }
+  const deliveries = make('section', {'aria-label':'Background deliveries'})
   const heartbeat = make('small', {})
   const dialog = make('dialog', {id: 'workspace', 'aria-label': 'Workspace'},
     make('div', {}, make('h1', {}, 'Workspace'), button('Close', () => dialog.close())),
     onboarding, make('label', {}, 'Project', project),
-    flow, error, message, heartbeat, setup,
+    flow, error, message, deliveries, heartbeat, setup,
     make('label', {}, 'Ask Roastloop', question), make('div', {}, ask), reply,
     make('small', {}, 'Try Queue, Budget, Prioritise task 2, Run one task or Stop now.'),
     make('label', {}, 'Goal', goal),
@@ -299,10 +300,18 @@
     const checkPending = results.some(g => g.status === 'check pending')
     message.textContent = !names.length ? 'Register a project with roastloop init to begin.' :
       state.stopped ? 'Global STOP is in place.' : [state.project, state.message].filter(Boolean).join(' · ')
+    const pending = Object.entries(state.deliveries)
+    if (pending.length && !state.active && !state.stopped) message.textContent = ''
+    deliveries.replaceChildren(...pending.map(([name, text]) => {
+      const cancel = button('Stop delivery of ' + name, () => send('stop-delivery', {project:name}))
+      cancel.disabled = busy || state.stopped
+      cancel.className = 'danger'
+      return make('div', {}, make('span', {}, text), cancel)
+    }))
     add.disabled = busy || !names.length
     plan.disabled = busy || state.active || state.stopped || !names.length
     pause.textContent = state.planning ? 'Cancel planning' : 'Pause after run'
-    start.disabled = busy || state.active || state.stopped || (!items.length && !checkPending)
+    start.disabled = busy || state.active || state.stopped || Object.hasOwn(state.deliveries, project.value) || (!items.length && !checkPending)
     start.textContent = checkPending && !items.length ? 'Resume goal checks' : 'Start queue'
     if (!state.active && !state.queues[followProject]?.some(i => i.state === 'doing')) followProject = null
     const running = state.active && !['doctor', 'image'].includes(state.mode)
@@ -319,7 +328,7 @@
     else stop.textContent = 'Stop now'
     if (state.mode === 'paused' && !state.active && items.length && state.project === project.value) start.textContent = 'Resume queue'
     pause.disabled = busy || !state.active || project.value !== state.project || ['doctor', 'image'].includes(state.mode)
-    quit.disabled = busy || state.active
+    quit.disabled = busy || state.active || pending.length > 0
     opener.textContent = state.active ? 'Workspace · ' + state.project : 'Open workspace'
     const signature = JSON.stringify([project.value, items, results, state.active])
     if (signature === previousQueue) return
