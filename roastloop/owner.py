@@ -5,7 +5,6 @@ import json
 import os
 import secrets
 import threading
-from types import SimpleNamespace
 import time
 
 from . import board, cli, config, controller, discovery, gitops, leaks, models, report, ship, store, todo
@@ -59,10 +58,10 @@ def review(run):
     return dict(revision=digest(s), title=report.clean(s["title"]), head=s["head"], status=s["status"],
                 reason=report.clean(s["reason"]), code=s["reason_code"], choices=board.choices(run),
                 questions=[report.clean(q) for q in (s["design"] or {}).get("questions", [])],
-                gate=board.gate(run))
+                gate=board.gate(run), patch=board.diff(run) if s["status"] == "ready" else None)
 
 
-def decide(run, data):
+def decide(run, data, jobs=None):
     s = run.state
     if digest(s) != data.get("revision") or s["head"] != data.get("head"):
         raise RunError("run changed, reopen the decision")
@@ -80,12 +79,12 @@ def decide(run, data):
         after = ship.plan(config.Project.from_dict(s["project"]))
         if after and data.get("delivery") is not True:
             raise RunError("confirm the configured delivery steps")
-        controller.approve(run, s["head"], expected=s)
         if after:
-            try:
-                cli.cmd_ship(SimpleNamespace(run=s["id"]))
-            except (RunError, gitops.GitError, OSError) as exc:
-                raise RunError(f"Approval recorded. Delivery failed: {exc}") from exc
+            if jobs is None:
+                raise RunError("delivery requires a running workspace")
+            jobs.approve_and_deliver(run, s)
+            return f"Approved {s['head'][:8]}. Delivery runs in the background. Check the run for progress."
+        controller.approve(run, s["head"], expected=s)
         return "Approved " + s["head"][:8]
     if not text:
         raise RunError("enter your answer or reason")
@@ -137,4 +136,4 @@ def command(jobs, data):
     s = run.state
     if s["id"] != data["run"] or s["project"]["name"] != name or s["project"]["repo"] != project.repo:
         raise RunError("run and project do not match")
-    return review(run) if action == "review" else {"message": decide(run, data)}
+    return review(run) if action == "review" else {"message": decide(run, data, jobs)}

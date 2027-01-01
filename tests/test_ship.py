@@ -183,3 +183,39 @@ def test_stop_before_push_leaves_remote_unchanged(lab, ready):
     with pytest.raises(RunError, match="stopped before the push"):
         ship.ship(lab.run)
     assert tip(ready.server) == lab.s["base"] and not ready.target.exists()
+
+
+@pytest.mark.parametrize("stop", [False, True])
+def test_workspace_approval_returns_while_deploy_waits(lab, ready, monkeypatch, stop):
+    import threading
+    from roastloop import owner, workspace
+    head = ready('quiet = ["Mon-Fri 08:30-16:45"]')
+    jobs = workspace.Jobs()
+    req = dict(owner.review(lab.run), action="approve", confirm=head[:8])
+    with pytest.raises(RunError, match="delivery"):
+        owner.decide(lab.run, req, jobs)
+    waiting, release = threading.Event(), threading.Event()
+    real = ship.ship
+
+    def pause(seconds):
+        waiting.set()
+        assert release.wait(10)
+
+    monkeypatch.setattr(ship, "quiet_until", lambda p: None if release.is_set() else datetime(2026, 12, 28, 16, 45))
+    monkeypatch.setattr(ship, "ship", lambda run, **kw: real(run, sleep=pause, **kw))
+    try:
+        assert "background" in owner.decide(lab.run, dict(req, delivery=True), jobs)
+        assert waiting.wait(8) and jobs.active()
+        assert tip(ready.server) == head and not ready.target.exists()
+        if stop:
+            jobs.command(dict(action="interrupt", project="demo"))
+    finally:
+        release.set()
+        if jobs.delivery:
+            jobs.delivery.join(10)
+    assert not jobs.active()
+    if stop:
+        assert not ready.target.exists()
+        assert "stopped before the deploy" in store.find(lab.s["id"]).state["ship"]["problem"]
+    else:
+        assert ready.target.read_text().splitlines()[0] == head

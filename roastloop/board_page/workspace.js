@@ -157,7 +157,7 @@
     }
     if (ownerToken) return load()
     const code = make('input', {type:'password', autocomplete:'off', maxlength:16})
-    contents.append(make('p', {}, 'Enter the one-time code printed by roastloop in your own terminal. Run roastloop again for a new code. This tab stays unlocked for 30 minutes.'),
+    contents.append(make('p', {}, 'Enter the one-time code printed by roastloop in your own terminal. Run roastloop again for a new code. This tab stays unlocked for 30 minutes. Programs running under your account can bypass pairing and approve changes.'),
       make('label', {}, 'Owner code', code), submit('Unlock', async () => {
         ownerToken = (await request({action:'pair', code:code.value.trim()})).token
         code.value = ''
@@ -228,6 +228,12 @@
       contents.append(make('code', {}, d.head), make('p', {}, g.size),
         ...g.files.map(f => make('p', {}, f.path + (f.protected ? ' · protected' : '') + (f.test ? ' · existing test' : ''))),
         ...[...g.notes, ...g.problems].map(t => make('p', {}, t)))
+      const patch = make('details', {}, make('summary', {}, 'Review diff · ' + d.head.slice(0,8)),
+        make('pre', {}, d.patch.diff || 'No text diff available.'))
+      patch.open = true
+      contents.append(patch)
+      if (d.patch.cut || !d.patch.diff) contents.append(make('p', {role:'alert'},
+        'Incomplete preview. Inspect the full change with roastloop diff ' + id + ' before approval.'))
       if (!g.problems.length) {
         contents.append(make('label', {}, 'Type ' + d.head.slice(0,8) + ' to approve this commit', commit))
         if (g.files.some(f => f.protected)) contents.append(make('label', {}, 'Type protected to accept protected files', protectedWord))

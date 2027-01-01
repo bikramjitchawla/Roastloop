@@ -79,7 +79,7 @@ pre{font-size:13px}.actions{gap:16px}.actions a{font-size:15px}.install{min-widt
 <div class="wrap">
 <nav>
 <a href="#" class="brand"><svg width="34" height="38" viewBox="0 0 32 36" aria-hidden="true"><path fill="#f54e16" d="M15 0Q31 12 31 21A15 15 0 0 1 1 21Q1 15 8 9L9 16Q16 10 15 0"/><path fill="#ffb942" d="M16 14Q29 30 16 33Q3 30 16 14"/></svg>Roastloop</a>
-<div class="row"><a href="#loop">How it works</a><a href="#install">Quickstart</a><a class="button" href="https://github.com/bikramjitchawla/Roastloop/tree/feature/workspace-loop-controls"><svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><circle cx="5" cy="4" r="2"/><circle cx="5" cy="16" r="2"/><circle cx="15" cy="5" r="2"/><path d="M5 6v8m10-7q0 5-10 5"/></svg>GitHub</a></div>
+<div class="row"><a href="#loop">How it works</a><a href="#install">Quickstart</a><a class="button" href="https://github.com/bikramjitchawla/Roastloop"><svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><circle cx="5" cy="4" r="2"/><circle cx="5" cy="16" r="2"/><circle cx="15" cy="5" r="2"/><path d="M5 6v8m10-7q0 5-10 5"/></svg>GitHub</a></div>
 </nav>
 <main>
 <div>
@@ -108,15 +108,15 @@ pre{font-size:13px}.actions{gap:16px}.actions a{font-size:15px}.install{min-widt
 <section id="loop"><div><div class="tag">Inside the loop</div><h2>What happens<br>after a green test?</h2></div>
 <div><article><b>Claude builds</b><p>Claude plans a change and writes a regression test. In the demo, the first patch handles an empty list. The test passes.</p></article>
 <article><b>Codex reviews</b><p>The goal says <i>any empty sequence</i>. Codex catches the empty tuple that the test missed. Claude revises the patch and adds coverage.</p></article>
-<article><b>You decide</b><p>Roastloop reruns checks and tracks which commit passed review. Inspect the diff and approve that exact commit in your terminal, or send it back.</p></article></div></section>
+<article><b>You decide</b><p>Roastloop reruns checks and tracks which commit passed review. Inspect the diff and approve that exact commit in the paired workspace or terminal, or send it back.</p></article></div></section>
 <section id="install"><div><div class="tag">Quickstart</div><h2>Run it locally.</h2><p>Use Python 3.11+, Git and a macOS or Linux terminal. The local demo uses scripted agents and runs real tests in a throwaway repository. No agent accounts required.</p></div>
-<div class="install"><span class="file">bash · workspace preview</span><pre id="commands">git clone -b feature/workspace-loop-controls https://github.com/bikramjitchawla/Roastloop.git
+<div class="install"><span class="file">bash · workspace preview</span><pre id="commands">git clone https://github.com/bikramjitchawla/Roastloop.git
 cd Roastloop
 python3 -m venv .venv
 source .venv/bin/activate
 python -m pip install -e .
 roastloop board --demo</pre><button class="ghost" id="copy">Copy commands</button></div></section>
-<footer>Roastloop<a href="https://github.com/bikramjitchawla/Roastloop/blob/feature/workspace-loop-controls/README.md">Read the documentation</a></footer>
+<footer>Roastloop<a href="https://github.com/bikramjitchawla/Roastloop#readme">Read the documentation</a></footer>
 </div>
 <script>
 const el = id => document.getElementById(id)
@@ -128,7 +128,7 @@ const frames = [
  ['Codex · blocking finding','An empty tuple still crashes','An empty tuple is a sequence too. The comparison only catches lists. Codex sends the finding back.','review · C1','>>> () == []\nFalse\n>>> average(())  # ZeroDivisionError'],
  ['Claude · second pass','Fix both cases','Claude checks whether the sequence is empty and adds a regression assertion for tuples.','stats.py · test_stats.py','- if numbers == []:\n+ if not numbers:\n+ self.assertEqual(average(()), 0.0)'],
  ['Roastloop + Codex','Verify the new commit','Tests pass again. Roastloop checks that removing the fix breaks a test. Codex closes the finding.','verification','PASS  average([]) == 0.0\nPASS  average(()) == 0.0\nPASS  average([1, 2, 3]) == 2'],
- ['Owner review','Your decision','In a real run, inspect the diff and decide in your terminal. This simulation never touches your files.','final diff · stats.py','+ if not numbers:\n+     return 0.0\n  return sum(numbers) / len(numbers)']
+ ['Owner review','Your decision','In a real run, inspect the diff and decide in the paired workspace or terminal. This simulation never touches your files.','final diff · stats.py','+ if not numbers:\n+     return 0.0\n  return sum(numbers) / len(numbers)']
 ]
 let index=0, timer=null, decision=''
 const last=frames.length-1

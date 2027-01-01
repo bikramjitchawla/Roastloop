@@ -254,7 +254,7 @@ class Controller:
         result = verify.run(self.project, self.ws, commit, step, self.run.stop_requested)
         (step / "log.txt").write_text(result["log"] + "\n", encoding="utf-8")
         self.run.record_file(step / "log.txt")
-        verify.outcome(result)
+        verify.outcome(result, stage="red")
         self.run.event("red", step=step.name, ok=not result["ok"], commit=commit)
         if result["ok"]:
             self.ws.reset(self.s["head"])
@@ -387,7 +387,7 @@ class Controller:
         (step / "log.txt").write_text(result["log"] + "\n", encoding="utf-8")
         self.run.record_file(step / "log.txt")
         self.run.event("checks", step=step.name, ok=result["ok"], commit=result["commit"], checks=result["checks"])
-        verify.outcome(result)
+        result["ok"] = verify.outcome(result, stage=name)
         return result
 
     def _commit(self, said: dict, fixing: bool, step_name: str = "") -> str | None:

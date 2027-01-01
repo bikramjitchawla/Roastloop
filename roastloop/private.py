@@ -22,7 +22,7 @@ PROFILE = "roastloop"
 def paths(project: Project) -> list[str]:
     """Full paths, each once. A link counts as itself and as what it points to."""
     out = []
-    own = [str(home().absolute() / name) for name in (alerts.FILE, phone.KEY_FILE)]
+    own = [str(home().absolute() / name) for name in (alerts.FILE, phone.KEY_FILE, "workspace.url", "owner-pair")]
     for name in (*ALWAYS, *own, project.repo, *project.private):
         path = Path(name).expanduser()
         if not path.is_absolute():

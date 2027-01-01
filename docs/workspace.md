@@ -111,11 +111,17 @@ single-task request restarts automatically after a workspace restart.
 The local workspace adds a separate owner endpoint. A human terminal
 issues a single-use pairing code bound to the workspace key. The tab keeps
 its 30-minute token in memory. Pairing again replaces the previous token.
-The read-only board and phone view have no owner endpoint.
+The read-only board and phone view have no owner endpoint. Both agents
+are denied access to `workspace.url` and `owner-pair` by their configured
+permissions. A separate program running as your user can still bypass
+pairing and approve a change. Keep tests in containers.
 
 Approval, rejection, answers and rulings compare the reviewed state under
 the run lock and respect stop files. Approval also requires confirmation of
-protected paths and configured delivery. Manual landing stays in the CLI.
+protected paths and configured delivery. The approval dialog opens the
+diff for the reviewed commit and warns if the preview is incomplete.
+The workspace tracks delivery in a background thread so quiet hours
+do not hold the HTTP request open. Manual landing stays in the CLI.
 Stop requests cannot roll back an external operation that has already started.
 
 Model edits and project context changes require an idle queue. Discovery

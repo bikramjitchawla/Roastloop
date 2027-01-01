@@ -8,7 +8,7 @@ Give Roastloop a goal in a Git repository. It breaks the work into tasks, runs t
 
 [![Preview of the queue, the owner requiring a fix for empty tuples and the final approval dialog](docs/workspace.gif)](docs/workspace.mp4)
 
-**[Download the captioned walkthrough (MP4, 3.3 MB)](https://raw.githubusercontent.com/bikramjitchawla/Roastloop/feature/workspace-loop-controls/docs/workspace.mp4)**
+**[Download the captioned walkthrough (MP4, 3.3 MB)](docs/workspace.mp4?raw=true)**
 
 Watch a local run with scripted agents, real Git commits and real tests. Select project context, change the development model, answer a question, settle a disagreement and approve the tested commit. The recording ends at local approval.
 
@@ -35,12 +35,12 @@ This example uses scripted agent responses. The local demo creates real Git comm
 
 ## Run the demo
 
-**In your browser** — [Download the interactive demo](https://raw.githubusercontent.com/bikramjitchawla/Roastloop/feature/workspace-loop-controls/docs/index.html) and open the saved `index.html` in a browser. If you see source code, use **Save page as**. Choose **Run loop** or **Step**. Try rejecting the patch, then replay and approve it. This simulation runs offline and never accesses your repository.
+**In your browser** — [Download the interactive demo](docs/index.html?raw=true) and open the saved `index.html` in a browser. If you see source code, use **Save page as**. Choose **Run loop** or **Step**. Try rejecting the patch, then replay and approve it. This simulation runs offline and never accesses your repository.
 
 **On your machine** — Use Git and Python 3.11 or newer on macOS or Linux. You don't need agent accounts or a container for the demo.
 
 ```bash
-git clone -b feature/workspace-loop-controls https://github.com/bikramjitchawla/Roastloop.git
+git clone https://github.com/bikramjitchawla/Roastloop.git
 cd Roastloop
 python3 -m venv .venv
 source .venv/bin/activate
@@ -105,16 +105,25 @@ Run `roastloop` in your own terminal. When the workspace first asks for
 an owner code, enter the one printed in that terminal. It expires after
 two minutes or one attempt. Run `roastloop` again for a fresh code.
 Unlocking lasts 30 minutes in that tab. Use **Lock controls** to end it early.
-Keep the workspace URL and code private. This assumes you trust other
-processes running under your OS account.
+Keep the workspace URL and code private. Start the workspace yourself.
+Roastloop refuses to start a detached worker from a shell marked as Claude
+Code or Codex, so that worker cannot leave owner controls locked.
+
+**Any program running as your OS user can bypass pairing and approve a
+change.** That includes a separate coding session or tests running with
+`isolation = "none"`. A process with access to the workspace URL and write
+access to the pairing file can supply its own code. Use container isolation
+for agent-written tests. For independent approval, require a separate
+reviewer on the remote branch and restrict deployment credentials.
 
 - Open **Review decision** to answer a question or compare both agents’
   arguments. Give a reason and choose **Require fix** or **Dismiss finding**.
 - Open **Approve or reject** on a ready run. Review the diff and type the
   first eight characters of the commit to approve. Protected files require
   typing `protected`. If automatic delivery is configured, check the listed
-  steps carefully. Confirming can trigger a push or deployment. To reject,
-  enter a reason and confirm rejection.
+  steps carefully. Confirming starts delivery in the background. During
+  quiet hours the push can finish while deployment waits. Follow progress
+  on the board. To reject, enter a reason and confirm rejection.
 - Pause the worker and open **Models** to change Claude planning, development
   and testing, Codex review, or reasoning effort. Changes apply to new runs.
   Use **Check setup** to check local availability.
@@ -552,7 +561,7 @@ The phone board stays read-only. Use an SSH app on the phone to open a real term
 - **Your checkout is only read while a run works.** Agents work in a private copy without any `.git`. After an approval, only `roastloop land` and `[ship]` move your branch, always to that exact commit.
 - **Claude has no shell.** It can read, search and, in the build step, edit files in that copy.
 - **Codex is in its read-only sandbox,** without web search.
-- **Neither agent can read your private folders:** your own checkout, `~/.ssh`, `~/.aws`, `~/.claude` and the like (the full list is `ALWAYS` in `roastloop/private.py`), roastloop's own phone key and alert token, plus what you list under `private`. For Codex the operating system refuses it, whatever program tries.
+- **Neither agent can read your private folders:** your own checkout, `~/.ssh`, `~/.aws`, `~/.claude` and the like (the full list is `ALWAYS` in `roastloop/private.py`), Roastloop’s phone key, alert token, workspace URL and pairing file, plus what you list under `private`. For Codex the operating system refuses it, whatever program tries.
 - **That is tried before any agent starts,** at every start and resume, by asking your own Codex to read a private file. If the read works, nothing starts.
 - **A change that adds a password, key or token is thrown away** and waits for you. The report names the file, line and kind, never the value.
 - **Neither agent loads your MCP servers, hooks or personal settings,** so no broker or cloud tools.
@@ -564,16 +573,16 @@ The phone board stays read-only. Use an SSH app on the phone to open a real term
 - **The commit message is about the change only.** What Claude says about itself or about test runs is taken out of it and put in the report.
 - **Codex blocks what can really happen,** in your project or with realistic input. Security problems with untrusted input, lost data and wrong amounts of money always block. Purely theoretical cases are only noted.
 - **Commits are in your name,** the one in your git settings (`git config user.name`). The message names the run, and the run's log says which agent did what.
-- **An approval is for one commit id.** Type the requested commit prefix in the terminal or paired local workspace. Owner access is refused inside Claude Code or Codex.
+- **An approval is for one commit id.** Type the requested commit prefix in the terminal or paired local workspace. The CLI checks for known agent environment markers before issuing a pairing code.
 - **Protected files** are pointed out and need a second yes. **Forbidden files** (`.env`, keys, agent settings, anything you list) are thrown away.
 - **Limits:** rounds, calls, minutes and Claude dollars. The size of a change is not limited, unless you set `diff_lines` under `[limits]`: then a bigger one waits for you.
-- **Nothing is merged, pushed or deployed without your approval, or that of the rules you wrote,** and nothing at all unless you switch it on. The agents can do none of it.
+- **Delivery requires a recorded approval** from the owner controls, CLI or configured approval rules. Automatic delivery is opt-in.
 
 ## What this does not protect against
 
 - **Codex can still read files outside the project that are not in a private folder.** It cannot write them or go online, but what it reads can end up in its prompt. List every folder that holds something private, and keep important keys off this computer.
 - **The secret check knows common formats only.** It misses others, and it does not look at what was in the project before the change.
-- **The terminal check is a speed bump.** A program running as you could imitate a person. Branch protection on GitHub is the stronger gate (for a private repository it needs a paid GitHub plan).
+- **Programs running under your account can bypass terminal checks and browser pairing.** See [Owner controls](#owner-controls) before enabling automatic delivery.
 - **The log shows tampering, it does not prevent it.** Whoever can rewrite the whole run folder can rebuild it.
 - **Whoever holds your unlocked phone can read the board** while `roastloop board --phone` is running: titles, plans and changes. They cannot decide anything with it.
 - **`isolation = "none"` runs agent-written code as you.** Use it only for the demo.

@@ -374,7 +374,7 @@ dl { margin: 0; } dt:first-child { margin-top: 0; }
 #owner-panel label, #owner-panel p, #owner-panel details { display:block; margin:12px 0; }
 #owner-panel details { border-bottom:1px solid var(--line); padding-bottom:10px; }
 #owner-panel summary { cursor:pointer; }
-#owner-panel pre { white-space:pre-wrap; color:var(--soft); }
+#owner-panel pre { white-space:pre-wrap; overflow-wrap:anywhere; max-height:35vh; overflow:auto; color:var(--soft); }
 #owner-panel section button, #owner-decision { background:var(--you); color:var(--table); font-weight:650; margin:6px 6px 0 0; }
 #owner-panel button.danger { background:transparent; border-color:var(--stop); color:var(--stop); }
 #owner-panel [role=alert] { color:var(--stop); }

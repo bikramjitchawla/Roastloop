@@ -13,7 +13,7 @@ import time
 import webbrowser
 from types import SimpleNamespace
 
-from . import board, cli, config, conversation, discovery, gitops, goals, onboarding, owner, report, roadmap, store, todo
+from . import board, cli, config, conversation, controller, discovery, gitops, goals, onboarding, owner, report, roadmap, store, todo
 from .store import RunError
 
 
@@ -29,6 +29,7 @@ class Jobs:
         self.pause = threading.Event()
         self.interrupt = threading.Event()
         self.thread = None
+        self.delivery = None
         self.closing = False
         self.planning = False
         self.name = ""
@@ -112,8 +113,33 @@ class Jobs:
             with self.lock:
                 self.checkpoint(project, "paused" if self.pause.is_set() else "idle")
 
+    def approve_and_deliver(self, run, expected):
+        """Reserve delivery before approving. Never wait for quiet hours in HTTP."""
+        def deliver():
+            try:
+                cli.cmd_ship(SimpleNamespace(run=expected["id"]), interrupt=self.interrupt)
+            except (RunError, config.ConfigError, gitops.GitError, OSError, ValueError, subprocess.TimeoutExpired) as exc:
+                self.say(f"Approval recorded. Delivery failed: {exc}")
+
+        with self.lock:
+            if self.closing or (self.delivery and self.delivery.is_alive()):
+                raise RunError("workspace closing or another delivery is in progress")
+            name = expected["project"]["name"]
+            if self.active():
+                if self.name != name or self.mode in ("doctor", "image") or self.interrupt.is_set():
+                    raise RunError("finish the active workspace operation before delivery")
+            else:
+                self.name, self.planning = name, False
+                self.interrupt.clear()
+            controller.approve(run, expected["head"], expected=expected)
+            self.delivery = threading.Thread(target=deliver, daemon=False)
+            try:
+                self.delivery.start()
+            except RuntimeError as exc:
+                raise RunError(f"Approved. Delivery could not start. Run roastloop ship {expected['id']}") from exc
+
     def active(self):
-        return bool(self.thread and self.thread.is_alive())
+        return any(t and t.is_alive() for t in (self.thread, self.delivery))
 
     def snapshot(self):
         names = registered()
@@ -394,6 +420,9 @@ def connect(start=True):
         else:
             if not start:
                 raise RunError("no workspace worker is running")
+            # A detached worker inherits the launcher's agent markers for its lifetime.
+            if any(os.environ.get(m) for m in cli.AGENT_MARKS):
+                raise RunError("start the workspace from your own terminal with roastloop")
             link.unlink(missing_ok=True)
             log = os.open(home / "workspace.log", os.O_CREAT | os.O_APPEND | os.O_WRONLY, 0o600)
             with os.fdopen(log, "a") as output:

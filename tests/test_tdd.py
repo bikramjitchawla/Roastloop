@@ -183,3 +183,14 @@ def test_the_board_tells_the_story(lab, steps):
     lab.s.update(status="running", stage="tests")
     with lab.run.lock():
         assert board.row(lab.run)["station"] == "build" and "writing the tests first" in board._live(lab.run, 0)["text"]
+
+
+def test_taking_out_loop_increment_times_out_and_counts_as_noticed(lab, steps, monkeypatch):
+    source = ("def average(numbers):\n    i = 0\n    while i < len(numbers):\n"
+              "        i += 1\n        pass\n    return sum(numbers) / i if i else 0.0\n")
+    steps["claude"][2]["write"]["stats.py"] = source
+    steps["codex"][1] = steps["codex"][0]
+    monkeypatch.setattr(tdd, "places", lambda *args: [
+        dict(file="stats.py", start=4, count=1, old=[], line=4, text="i += 1")])
+    assert lab.start(steps, "[limits]\nverify_minutes = 0.025\n" + ON) == "ready"
+    assert lab.s["unnoticed"] == {"tried": 1, "left": 0, "places": []}

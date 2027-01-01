@@ -566,9 +566,9 @@ def test_an_agent_cannot_open_the_board_to_a_phone_or_set_up_alerts(lab, monkeyp
         assert cli.main(command) == 2 and "for you to do yourself" in capsys.readouterr().err
 
 
-def test_no_agent_may_read_the_phone_key_or_the_alert_token(lab, steps):
+def test_no_agent_may_read_workspace_phone_or_alert_credentials(lab, steps):
     lab.start(steps)
-    for name in (phone.KEY_FILE, alerts.FILE):
+    for name in (phone.KEY_FILE, alerts.FILE, "workspace.url", "owner-pair"):
         path = str(store.home() / name)
         assert path in private.paths(config.Project(name="x", repo="/r"))
         for call in lab.calls("claude"):
@@ -1066,6 +1066,7 @@ def test_owner_approval_rechecks_commit_protection_and_stop(lab, steps):
     assert lab.start(steps, 'protected = ["stats.py"]') == "ready"
     r = lab.run
     req = dict(owner.review(r), action="approve")
+    assert "+    if not numbers:" in req["patch"]["diff"] and not req["patch"]["cut"]
     with pytest.raises(RunError, match="eight"):
         owner.decide(r, req)
     req["confirm"] = lab.s["head"][:8]
@@ -1122,3 +1123,28 @@ def test_owner_rejection_rechecks_snapshot_under_lock(lab, steps):
         owner.decide(run, req)
     assert owner.decide(run, dict(req, **owner.review(run))) == "Rejected"
     assert run.state["status"] == "rejected"
+
+
+def test_hanging_change_returns_to_builder_before_review(lab, steps):
+    steps["claude"].insert(1, {"write": {"stats.py": demo.CODE.replace("return sum", "while True: pass\n    return sum")},
+                               "answer": {"summary": "Try a loop", "responses": []}})
+    assert lab.start(steps, "[limits]\nverify_minutes = 0.025") == "ready"
+    assert [c["who"] for c in lab.calls()][:4] == ["claude", "codex", "claude", "claude"]
+    assert "timed out" in lab.calls("claude")[2]["prompt"]
+    assert lab.s["head"] == lab.s["verified"] == lab.s["reviewed"]
+
+
+def test_only_mutation_and_candidate_timeouts_are_failures():
+    for stage in ("baseline", "red", "verify", "mutation"):
+        with pytest.raises(verify.Inconclusive):
+            verify.outcome({"ok": False, "checks": [{"timed_out": False, "exit": 137}]}, stage=stage)
+    with pytest.raises(verify.Inconclusive):
+        verify.outcome({"ok": False, "checks": [{"timed_out": True, "exit": -15}]}, stage="baseline")
+
+
+def test_agent_cannot_leave_an_unpairable_worker(lab, monkeypatch):
+    from roastloop import workspace
+    monkeypatch.setenv("CLAUDECODE", "1")
+    with pytest.raises(RunError, match="own terminal"):
+        workspace.connect()
+    assert not (store.home() / "workspace.url").exists()
