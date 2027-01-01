@@ -338,3 +338,29 @@ dl { margin: 0; } dt:first-child { margin-top: 0; }
   #brand { font-size:1.1rem; gap:4px; }
   #brand + button { font-size:.85rem; padding-inline:5px; }
 }
+
+/* Night shift */
+#scene {
+  --moon:#fff0c7; --hills:#3d4d6c; --ridge:#31415e; --skyline:#192638;
+  --pine:#142137; --engine:#fc6527; --scan:#83fafe; --wall:#526380;
+  --wall-side:#344462; --roof:#8291aa; --glass:#ffd18a;
+  --rail:#a4b1c5; --sleeper:#645554; --ballast:#182134;
+  --claude:#ff9054; --codex:#90a6ff;
+}
+#scene-box { border-radius:10px; margin:8px 0 15px; background:#111b36; }
+#railway summary { width:fit-content; margin:8px 0; }
+#stages { margin:16px 0 10px; }
+#scene .station.dim text { fill:#d1dbec; }
+#scene .dim .house { opacity:.85; }
+#scene .station:not(.dim) text { fill:#ffd69c; }
+#scene .scanner, #scene .steam { opacity:0; }
+#scene .running .scanner { opacity:1; animation:inspect 1.8s ease-in-out infinite alternate; }
+#scene .moving .steam { animation:drift 1.5s ease-out infinite; transform-box:fill-box; transform-origin:center; }
+#scene .moving .steam1 { animation-delay:.5s; }
+#scene .moving .steam2 { animation-delay:1s; }
+@keyframes inspect { to { transform: translateY(68px); } }
+@keyframes drift {
+  0% { opacity:0; }
+  20% { opacity:.66; }
+  100% { opacity:0; transform:translate(-34px,-38px) scale(2.2); }
+}

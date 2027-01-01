@@ -447,7 +447,7 @@ roastloop board --demo    # a sample run, free and offline
 - **Engineering loop** shows the current stage in orange. Select a stage to replay its latest recorded event. This never starts another agent call. **Back to now** restores the current view and any pending decision.
 - **Claude and Codex** show who is working and the most recent event from each agent. The activity log follows new events until you scroll up.
 - **Queued tasks** previews up to four pending items. Select one to open the full list. On a phone, expand **Tasks and runs** first.
-- **Animated view** opens the railway. The wagon is the change. A red flag is a problem that is still open. A signal turns green when that check has passed.
+- **Railway view** opens by default. The locomotive carries the current commit. A review that calls for another fix sends it around the return track. Collapse the view for a compact dashboard or use your system’s reduced motion setting to skip travel. A red flag is a problem that is still open. A signal turns green when that check has passed.
 - **The gate at the end is yours.** It lifts only when you approve.
 - **Replay** plays a run again from the start. Below it: what happened, what the agents said to each other, the change, the plan and the limits used.
 - **When it is your turn,** a sheet shows the checks, the files and what to look out for. When the agents disagree, you see both sides next to each other.

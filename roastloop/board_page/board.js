@@ -36,9 +36,9 @@ const TRACK = 318, FLOOR = 268
 const AT = { baseline: 105, design: 285, design_review: 455, build: 650, verify: 835, review: 1010, you: 1285 }
 const NAMES = { baseline: 'Tests today', design: 'Plan', design_review: 'Plan check', build: 'Build', verify: 'Tests', review: 'Review', you: 'You' }
 const ORDER = Object.keys(AT)
-const WIDE = 1400, GATE = AT.you - 22
+const WIDE = 1400, GATE = AT.you - 40
 // Where the wagon stands. After your approval it rolls through the gate, and there the track ends.
-const STOP = { ...AT, you: GATE - 118, gone: AT.you + 40 }
+const STOP = { ...AT, you: GATE - 125, gone: AT.you + 1 }
 const back = (from, to) => {
   const a = AT[from], b = AT[to], r = 42, low = TRACK + (a - b > 250 ? 92 : 64)
   return `M${a} ${TRACK} h18 a${r} ${(low - TRACK) / 2} 0 0 1 0 ${low - TRACK} H${b - 18} a${r} ${(low - TRACK) / 2} 0 0 1 0 ${TRACK - low} h18`
@@ -82,16 +82,87 @@ const once = (el, name) => { el.classList.remove(name); el.getBoundingClientRect
 
 const wheel = (x) => svg('g', { transform: `translate(${x} -1)` }, svg('g', { class: 'wheel' }, circle(0, 0, 8, 'ink'), circle(0, 0, 5.5, 'sleeper'), rect(-5.5, -1, 11, 2, 'ink'), rect(-1, -5.5, 2, 11, 'ink')))
 const scene = $('scene'), parts = { lamps: {}, stations: {} }
+// The same night shift in every run. No random changes when the board refreshes.
+function nightYard() {
+  const gradient = (id, top, bottom) => svg('linearGradient', { id, x2: '0%', y2: '100%' },
+    svg('stop', { offset: 0, 'stop-color': top }), svg('stop', { offset: 1, 'stop-color': bottom }))
+  scene.append(svg('defs', {}, gradient('sky', '#111b36', '#536181'), gradient('gravel', '#233045', '#101828')),
+    svg('rect', { width: WIDE, height: FLOOR, fill: 'url(#sky)' }))
+  for (let i = 1; i < 91; i++) {
+    scene.append(circle(i * 317 % WIDE, 72 + i * 43 % 107, i % 7 ? 1 : 1.7, 'ink', { opacity: .3 + i % 6 / 10 }))
+  }
+  scene.append(circle(1176, 137, 41, 'glass', { opacity: .06 }), circle(1176, 137, 29, 'glass', { opacity: .11 }),
+    circle(1176, 137, 22, 'moon'), circle(1169, 129, 4, 'glass', { opacity: .5 }))
+  for (const layer of [0, 1]) {
+    const profile = Array.from({ length: 24 }, (_, i) => [i * 63, 163 + layer * 33 + (i * 79 + layer * 19) % 46])
+    scene.append(poly('0,270 ' + profile.join(' ') + ' 1420,270', layer ? 'ridge' : 'hills'))
+  }
+  for (let i = 0; i < 64; i++) {
+    const x = 23 * i, h = 16 + i * 23 % 55
+    scene.append(rect(x, FLOOR - h, 22, h, 'skyline'))
+    for (let j = 0; j < h / 12; j++) {
+      if ((i + j) % 3) scene.append(rect(x + 4 + j % 2 * 8, FLOOR - h + 5 + j * 10, 5, 3, 'glass', { opacity: .45 }))
+    }
+  }
+  scene.append(svg('rect', { y: FLOOR, width: WIDE, height: 200, fill: 'url(#gravel)' }))
+  for (let i = 0; i < 5; i++) {
+    const x = 26 + 337 * i
+    scene.append(line(`M${x} 270 V158 m-10 5 h20`, 'skyline', 4))
+    if (i < 4) scene.append(line(`M${x} 160 q168 70 337 0`, 'skyline', 2))
+  }
+  for (const x of [166, 350, 532, 755, 899, 1112, 1220, 1384]) {
+    scene.append(rect(x - 2, 209, 4, 81, 'sleeper'), rect(x - 9, 205, 18, 6, 'glass', {rx: 3}),
+      poly(`${x-7},211 ${x+7},211 ${x+35},289 ${x-35},289`, 'glass', {opacity: .09}))
+  }
+  for (const x of [34, 1120, 1208, 1340]) {
+    for (let j = 0; j < 3; j++) scene.append(poly(`${x-17},${209+j*17} ${x},${170+j*17} ${x+17},${209+j*17}`, 'pine'))
+  }
+  for (let i = 0; i < 170; i++) scene.append(rect(i * 113 % WIDE, 337 + i * 71 % 120, 3 + i % 6, 2, 'sleeper', { opacity:.42 }))
+}
+
+function platform(id) {
+  const x = AT[id]
+  const trim = id === 'build' || id === 'design' ? 'claude' : id === 'you' ? 'you' : 'codex'
+  const items = [rect(x - 74, 268, 148, 12, 'skyline', {rx: 2}), rect(x - 74, 268, 148, 3, 'rail')]
+  for (let i = 0; i < 12; i++) items.push(rect(x - 68 + i * 12, 273, 7, 2, 'glass'))
+  if (id === 'review') {
+    items.push(rect(x - 46, 189, 92, 3, 'scan', { class: 'scanner' }))
+  } else if (['you', 'design_review', 'build'].includes(id)) {
+    const left = x + (id === 'you' ? 4 : id === 'build' ? -58 : -28)
+    const top = FLOOR - (id === 'you' ? 60 : id === 'build' ? 46 : 44)
+    items.push(rect(left + 16, top, 2, 25, 'wall'), rect(left, top + 11, 34, 2, 'wall'))
+  } else if (id !== 'design') {
+    for (let i = 0; i < 3; i++) items.push(rect(x - 48 + i * 19, 215, 14, 13, 'glass', {rx: 1}))
+    items.push(rect(x - 59, 198, 110, 5, trim))
+  }
+  if (id === 'build') items.push(rect(x + 31, 141, 20, 6, 'claude-dark'), rect(x + 34, 157, 14, 6, 'claude'))
+  return items
+}
+
+// Side-on tank locomotive. Commit labels ride on the tender behind the cab.
+function engine() {
+  return svg('g', { class:'engine' },
+    rect(32, -12, 22, 5, 'rail'), rect(43, -23, 60, 17, 'claude-dark', {rx:3}),
+    rect(46, -54, 27, 33, 'engine'), rect(42, -58, 34, 6, 'roof', {rx:2}),
+    rect(50, -48, 17, 16, 'skyline', {rx:2}), rect(52, -46, 13, 12, 'glass'), rect(58, -46, 2, 12, 'skyline'),
+    rect(73, -39, 25, 21, 'engine', {rx:5}), rect(79, -39, 3, 20, 'glass'),
+    rect(87, -49, 8, 12, 'skyline'), rect(84, -52, 14, 5, 'roof', {rx:1}),
+    rect(43, -22, 62, 4, 'glass'), rect(97, -38, 5, 19, 'rail', {rx:2}),
+    circle(102, -31, 4, 'moon'), poly('103,-34 140,-44 140,-18 103,-28', 'glass', {opacity:.17}),
+    wheel(55), wheel(84), rect(52, -3, 36, 3, 'rail', {rx:1, class:'rod'}),
+    ...[0,1,2].map(i => circle(91, -57, 4, 'ink', {class:'steam steam' + i})))
+}
+
 function drawScene() {
-  scene.append(rect(0, FLOOR - 12, WIDE, 300, 'table-2'))
+  nightYard()
   for (const id of ORDER) {
-    const label = svg('text', { x: AT[id], y: id === 'build' ? 116 : 132, 'text-anchor': 'middle' }, NAMES[id])
+    const label = svg('text', { x: AT[id], y: 120, 'text-anchor': 'middle' }, NAMES[id])
     if (id === 'build') label.setAttribute('x', AT[id] - 14)
-    parts.stations[id] = svg('g', { class: 'station' }, svg('g', { class: 'house' }, ...BUILDINGS[id](AT[id])), label)
+    parts.stations[id] = svg('g', { class: 'station' }, svg('g', { class: 'house' }, ...BUILDINGS[id](AT[id]), ...platform(id)), label)
     scene.append(parts.stations[id])
   }
   const main = `M20 ${TRACK} H${WIDE - 14}`
-  const lines = [back('design_review', 'design'), back('verify', 'build'), back('review', 'build'), main]
+  const lines = [...sidings.map(([a,b]) => back(a,b)), main]
   for (const [c, w, more] of [['ballast', 26, {}], ['sleeper', 20, { 'stroke-dasharray': '4 9' }], ['rail', 11, {}], ['ballast', 6, {}], ['sleeper', 6, { 'stroke-dasharray': '4 9' }]]) {
     for (const d of lines) scene.append(line(d, c, w, more))
   }
@@ -106,50 +177,92 @@ function drawScene() {
   parts.claude = claude(); parts.codex = codex()
   parts.crates = svg('g'); parts.flags = svg('g'); parts.tag = svg('text', { class: 'tag', x: 0, y: -8.5, 'text-anchor': 'middle' })
   parts.load = svg('g', { class: 'load' }, parts.crates, parts.flags)
-  parts.wagon = svg('g', {}, parts.load, rect(-39, -21, 78, 16, 'ink', { rx: 3 }), wheel(-22), wheel(22), parts.tag)
+  parts.wagon = svg('g', { id: 'train' }, engine(), parts.load, rect(-39, -21, 78, 16, 'ink', { rx: 3 }), wheel(-22), wheel(22), parts.tag)
+  parts.rod = parts.wagon.querySelector('.rod')
   parts.wheels = [...parts.wagon.querySelectorAll('.wheel')]
   parts.boom = svg('g', { id: 'boom' }, rect(-12, -7, 14, 14, 'rail', { rx: 2 }), rect(0, -4, 76, 8, 'wall'), ...[0, 1, 2].map((i) => rect(6 + i * 25, -4, 13, 8, 'stop')))
   scene.append(parts.claude, parts.codex, parts.wagon, rect(GATE - 4, TRACK - 46, 8, 60, 'rail'), svg('g', { transform: `translate(${GATE} ${TRACK - 40}) scale(-1 1)` }, parts.boom))
 }
 
-let place = null, moving = 0, before = null
-function moveWagon(to, wait = 0) {
-  const put = (x, y, rolled = 0) => {
-    parts.wagon.setAttribute('transform', `translate(${x} ${y})`)
-    for (const w of parts.wheels) w.setAttribute('transform', `rotate(${rolled * 7.6})`)
+let place = null, moving = 0, before = null, destination = null, rotation = 0
+const sidings = [['design_review', 'design'], ['verify', 'build'], ['review', 'build']]
+
+const viewport = $('scene-box')
+let trainX = 0, railWidth = 0, windowWidth = 0
+function followTrain() {
+  if (railWidth > windowWidth) viewport.scrollLeft = (trainX + 30) * railWidth / WIDE - windowWidth / 2
+}
+new ResizeObserver(() => {
+  railWidth = viewport.scrollWidth
+  windowWidth = viewport.clientWidth
+  followTrain()
+}).observe(viewport)
+
+function positionTrain(x, y, angle) {
+  trainX = x
+  followTrain()
+  parts.wagon.setAttribute('transform', `translate(${x} ${y})`)
+  for (const wheel of parts.wheels) wheel.setAttribute('transform', `rotate(${angle})`)
+  const radians = angle * Math.PI / 180
+  parts.rod.setAttribute('transform', `translate(${3 * Math.sin(radians)} ${3 * Math.cos(radians)})`)
+}
+
+// Finish the current rail segment before taking a new route. A burst of
+// events replaces only the pending destination, never the visible position.
+function moveWagon(to) {
+  destination = to
+  if (!place || calm.matches || document.hidden || !$('railway').open) {
+    cancelAnimationFrame(moving)
+    moving = 0
+    place = to
+    parts.wagon.classList.remove('moving')
+    positionTrain(STOP[to], TRACK, rotation)
+    return
   }
+  if (moving || place === to) return
   const from = place
-  place = to
-  if (from === to) return
-  cancelAnimationFrame(moving)
-  if (!from || calm.matches || document.hidden) return put(STOP[to], TRACK)
-  const forward = to === 'gone' || (from !== 'gone' && ORDER.indexOf(to) > ORDER.indexOf(from))
-  const path = svg('path', { d: forward || from === 'you' || from === 'gone' ? `M${STOP[from]} ${TRACK} H${STOP[to]}` : back(from, to) })
-  const length = path.getTotalLength(), time = Math.min(2600, 600 + length * 3), start = performance.now() + wait
-  const tick = (now) => {
-    const t = Math.max(0, Math.min(1, (now - start) / time)), done = t < 0.5 ? 2 * t * t : 1 - (2 - 2 * t) ** 2 / 2, p = path.getPointAtLength(length * done)
-    put(p.x, p.y, length * done * (forward ? 1 : -1))
+  const siding = sidings.some(([a, b]) => from === a && to === b)
+  const path = svg('path', { d: siding ? back(from, to) : `M${STOP[from]} ${TRACK} H${STOP[to]}` })
+  const length = path.getTotalLength()
+  const duration = Math.min(2200, 450 + Math.sqrt(length) * 53)
+  const start = performance.now() + (to === 'gone' ? 750 : 0)
+  const initial = rotation
+  const tick = now => {
+    if (!place) { moving = 0; return }
+    const t = Math.max(0, Math.min(1, (now - start) / duration))
+    const point = path.getPointAtLength(length * (.5 - .5 * Math.cos(Math.PI * t)))
+    rotation = initial + (point.x - STOP[from]) * 180 / (Math.PI * 8)
+    positionTrain(point.x, point.y, rotation)
     if (t < 1) moving = requestAnimationFrame(tick)
-    else once(parts.load, 'settle')
+    else {
+      place = to
+      moving = 0
+      parts.wagon.classList.remove('moving')
+      if (destination !== place) moveWagon(destination)
+      else once(parts.load, 'settle')
+    }
   }
+  parts.wagon.classList.add('moving')
   moving = requestAnimationFrame(tick)
 }
 
 /** A worker walks to its place: the legs move for as long as the way takes, and it faces where it goes. */
 function sendWorker(who, x) {
   const el = parts[who], was = el.x
+  const duration = was === undefined || calm.matches ? 0 : Math.min(1450, 320 + Math.abs(x - was) * 2)
+  if (was !== x) el.style.transitionDuration = duration + 'ms'
   el.style.transform = `translate(${x}px, ${TRACK - 24}px)`
   el.x = x
   if (was === undefined || was === x) return
   el.classList.toggle('left', x < was)
   el.classList.add('walking')
   clearTimeout(el.timer)
-  el.timer = setTimeout(() => el.classList.remove('walking', 'left'), 1100)
+  el.timer = setTimeout(() => el.classList.remove('walking', 'left'), duration)
 }
 
 function showScene(f, working) {
   const fresh = !before || !place, bad = f.mood === 'bad', through = f.mood === 'done'
-  moveWagon(through ? 'gone' : f.station, through ? 750 : 0)      // the gate opens first
+  moveWagon(through ? 'gone' : f.station)      // the gate opens first
   parts.boom.style.transform = through ? 'rotate(-78deg)' : 'none'
   for (const id of ORDER) {
     parts.stations[id].classList.toggle('dim', id !== f.station)
@@ -176,8 +289,6 @@ function showScene(f, working) {
   }
   parts.tag.textContent = f.commit
   before = f
-  const wide = $('scene-box')
-  if (wide.scrollWidth > wide.clientWidth) wide.scrollTo({ left: (STOP[through ? 'gone' : f.station] / WIDE) * wide.scrollWidth - wide.clientWidth / 2, behavior: calm.matches ? 'auto' : 'smooth' })
 }
 
 // ---- the page round it ----------------------------------------------------------------------------------------
@@ -482,7 +593,12 @@ async function loadDiff() {
   if (tab === 'diff') showPanel()
 }
 
-$('railway').ontoggle = () => { if (run && $('railway').open) show() }
+$('railway').ontoggle = () => {
+  if (!run) return
+  if ($('railway').open) { place = null; show() }
+  else if (destination) moveWagon(destination)
+}
+calm.addEventListener('change', () => { if (calm.matches && destination) moveWagon(destination) })
 function stopPlaying() { clearInterval(playing); playing = 0 }
 $('play').onclick = () => {
   if (!run || !run.frames.length) return
