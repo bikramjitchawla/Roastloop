@@ -66,10 +66,29 @@ def line(text, most: int = 300) -> str:
 
 def put(name: str, item: dict, state: str) -> dict:
     with change(name) as data:
-        item = {"kind": "", "why": "", "file": "", "line": 0, "quote": "", "size": 0, "risk": "", "protected": False, "note": "", "run": "",
-                **item, "id": data["next"], "state": state, "at": store.now()}
-        data["next"] += 1
-        data["items"].append(item)
+        return _append(data, item, state)
+
+
+def add_goal(name: str, goal: str, tasks: list[str]) -> None:
+    """One ordered batch. Each line describes a separately verifiable outcome."""
+    if not isinstance(goal, str) or not isinstance(tasks, list) or not 1 <= len(tasks) <= 20:
+        raise RunError("give a goal and 1–20 outcomes")
+    for value in [goal, *tasks]:
+        if not isinstance(value, str) or len(value) > 300 or not line(value):
+            raise RunError("each outcome and the goal need 1–300 characters")
+    with change(name) as data:
+        group = data["next"]
+        for n, task in enumerate(tasks, 1):
+            _append(data, {"goal_id": group, "goal": line(goal), "title": line(task, 100),
+                           "why": f"Goal: {line(goal)}. Task {n} of {len(tasks)}.",
+                           "done": [line(task)], "by": "you"}, "todo")
+
+
+def _append(data: dict, item: dict, state: str) -> dict:
+    item = {"kind": "", "why": "", "file": "", "line": 0, "quote": "", "size": 0, "risk": "", "protected": False, "note": "", "run": "",
+            **item, "id": data["next"], "state": state, "at": store.now()}
+    data["next"] += 1
+    data["items"].append(item)
     return item
 
 

@@ -63,6 +63,39 @@ roastloop start myapp --brief example --attach ~/notes/fees.md --attach https://
 - **Pages that need a sign-in** cannot be fetched. Save the part that matters as a file.
 - An attachment can still try to talk an agent into something. Both are told not to follow it, and everything they do is checked as always, but attach only what you would trust as a source.
 
+## Local workspace
+
+After setup, run `roastloop` with no arguments. It opens a private local workspace.
+Running the same command again reconnects to it. Keep the printed link private.
+Anyone with the link and local access can queue work and spend your agent budget.
+
+1. Choose a registered project. Its folder and project name must match.
+2. Enter a goal and one independently testable outcome per line (up to 20).
+   For example, enter “Improve the average function” and two lines describing
+   the expected results for empty input and for negative numbers.
+3. Select **Add to queue**. Check the entire project queue before starting.
+4. Select **Start queue**. Close the dialog to watch the board. You can close
+   the tab and terminal while the worker runs. Keep the computer awake.
+
+Each line becomes a separate task and its acceptance criterion. Tasks share
+the goal and run in order. The worker uses your existing project settings,
+including any automatic approvals, pushes or deployments you enabled.
+It waits for required decisions and integration before starting the next task.
+Use the commands shown on the board for human decisions and landing changes.
+If a task fails or is rejected, review and remove any blocked follow-up tasks
+before restarting the workspace queue.
+
+**Pause after run** lets the current run finish. For immediate stop requests,
+use `roastloop stop <run>` or `roastloop stop --all`. The workspace never clears
+a STOP file. Only one project queue can run in this workspace at a time.
+**Shut down workspace** exits the idle background process. After a restart,
+open `roastloop` and select **Start queue** to continue saved work.
+The workspace reads its configuration on startup. Restart it after changing
+your shell environment. Logs are under `~/.roastloop/workspace.log`.
+
+The separate `roastloop board` and phone views remain read-only.
+See [implementation progress](docs/workspace.md) for the current scope.
+
 ## Commands
 
 | Command | What it does |

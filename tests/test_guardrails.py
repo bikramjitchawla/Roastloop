@@ -907,3 +907,17 @@ def test_the_same_remark_after_every_round_is_kept_once(lab, steps):
     steps["claude"][1]["answer"]["notes"] = steps["claude"][2]["answer"]["notes"] = "Same words twice."
     lab.start(steps)
     assert lab.s["remarks"] == ["Same words twice."]
+
+
+def test_workspace_cannot_lift_a_run_stop(lab, steps):
+    from roastloop import workspace
+    lab.start(steps)
+    todo.add_goal("demo", "Goal", ["First", "Second"])
+    with todo.change("demo") as data:
+        data["items"][0].update(state="doing", run=lab.s["id"])
+    stop = lab.run.folder / "STOP"
+    stop.touch()
+    jobs = workspace.Jobs()
+    jobs.run(config.load(lab.file))
+    assert stop.exists() and "stopped" in jobs.message
+    assert todo.read("demo")["items"][1]["state"] == "todo"

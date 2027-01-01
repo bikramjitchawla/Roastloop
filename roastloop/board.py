@@ -376,8 +376,8 @@ class Handler(BaseHTTPRequestHandler):
         return self._json({"error": "not found"}, 404)
 
 
-def server(port: int) -> ThreadingHTTPServer:
-    s = ThreadingHTTPServer(("127.0.0.1", port), Handler)
+def server(port: int, handler=Handler) -> ThreadingHTTPServer:
+    s = ThreadingHTTPServer(("127.0.0.1", port), handler)
     s.daemon_threads = True
     s.key = secrets.token_urlsafe(24)
     s.doors = {f"{name}:{s.server_address[1]}": (s.key, "") for name in ("127.0.0.1", "localhost")}

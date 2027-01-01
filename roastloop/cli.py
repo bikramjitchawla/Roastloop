@@ -605,10 +605,14 @@ def parser() -> argparse.ArgumentParser:
 
 
 def main(argv=None) -> int:
-    a = parser().parse_args(argv)
+    argv = sys.argv[1:] if argv is None else argv
     try:
         if moved := store.adopt_old_home():
             print(f"- {moved}", file=sys.stderr)
+        if not argv:
+            from . import workspace
+            return workspace.launch()
+        a = parser().parse_args(argv)
         return a.fn(a)
     except (RunError, ConfigError, GitError) as e:
         print(f"- {report.clean(e)}", file=sys.stderr)
