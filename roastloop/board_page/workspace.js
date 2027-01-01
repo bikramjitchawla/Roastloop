@@ -12,6 +12,14 @@
   const plan = button('Plan with Claude and Codex', () => send('plan', {goal: goal.value}))
   const start = button('Start queue', () => send('start'))
   const pause = button('Pause after run', () => send('pause'))
+  const step = button('Run one task', () => send('step'))
+  const stop = button('Stop now', () => send('interrupt', {project: state.project}))
+  const boardStop = button('Stop now', () => send('interrupt', {project: state.project}))
+  boardStop.id = 'board-stop'
+  const stopAll = button('Stop all projects', () => {
+    if (confirm('Block new work and signal all runs to stop? You must remove the global STOP file manually to allow new runs.')) send('stop-all')
+  })
+  const flow = make('div', {id: 'flow-controls'}, start, step, pause, stop)
   const quit = button('Shut down workspace', () => send('quit'))
   const opener = button('Open workspace', () => { dialog.showModal(); refresh() })
   const name = make('input', {placeholder: 'my-app', maxlength: 64})
@@ -42,7 +50,7 @@
     clearReply()
     reply.append(make('p', {}, answer.text))
     const op = answer.proposal
-    if (op && ['prioritize', 'pause', 'plan', 'start'].includes(op.action)) {
+    if (op && ['prioritize', 'pause', 'plan', 'start', 'step', 'interrupt'].includes(op.action)) {
       const selected = project.value
       reply.append(button('Confirm for ' + selected, () => {
         if (project.value === selected) { clearReply(); send(op.action, op) }
@@ -52,18 +60,18 @@
   const heartbeat = make('small', {})
   const dialog = make('dialog', {id: 'workspace', 'aria-label': 'Workspace'},
     make('div', {}, make('h1', {}, 'Workspace'), button('Close', () => dialog.close())),
-    onboarding, make('label', {}, 'Project', project), setup,
+    onboarding, make('label', {}, 'Project', project),
+    flow, error, message, heartbeat, setup,
     make('label', {}, 'Ask Roastloop', question), make('div', {}, ask), reply,
-    make('small', {}, 'Local commands · Queue, budget, show task 2, prioritise task 2, pause, resume or Plan: …'),
+    make('small', {}, 'Try Queue, Budget, Prioritise task 2, Run one task or Stop now.'),
     make('label', {}, 'Goal', goal),
     make('div', {}, plan),
     make('p', {}, 'Uses your agent budget. Review the proposed tasks here before starting the queue.'),
     make('details', {}, make('summary', {}, 'Write tasks manually'), make('label', {}, 'One testable outcome per line', tasks), add),
-    error, message, heartbeat,
     make('h2', {}, 'Project queue'), queue, goals,
     make('p', {}, 'Start runs the full queue in order. Goals can trigger reviewed follow-up tasks. Your agent costs, approval rules and any configured automatic shipping apply.'),
-    make('div', {}, start, pause, quit))
-  $('brand').after(opener)
+    make('div', {}, stopAll, quit))
+  $('brand').after(opener, boardStop)
   document.body.append(dialog)
   let state, busy = false, version = 0
   let previousQueue
@@ -115,6 +123,19 @@
     pause.textContent = state.planning ? 'Cancel planning' : 'Pause after run'
     start.disabled = busy || state.active || state.stopped || (!items.length && !checkPending)
     start.textContent = checkPending && !items.length ? 'Resume goal checks' : 'Start queue'
+    const running = state.active && !['doctor', 'image'].includes(state.mode)
+    start.hidden = step.hidden = state.active || state.stopped
+    step.disabled = start.disabled || !items.length
+    pause.hidden = !running || state.mode === 'paused' || state.stopped
+    stop.hidden = boardStop.hidden = !running || state.stopped || state.planning
+    stop.disabled = boardStop.disabled = busy
+    stop.className = stopAll.className = 'danger'
+    stopAll.disabled = busy || state.stopped
+    stop.title = boardStop.title = 'Interrupt work on ' + state.project + ' and pause its queue'
+    boardStop.textContent = 'Stop ' + state.project + ' now'
+    if (running && project.value !== state.project) stop.textContent = 'Stop ' + state.project + ' now'
+    else stop.textContent = 'Stop now'
+    if (state.mode === 'paused' && !state.active && items.length && state.project === project.value) start.textContent = 'Resume queue'
     pause.disabled = busy || !state.active || project.value !== state.project || ['doctor', 'image'].includes(state.mode)
     quit.disabled = busy || state.active
     opener.textContent = state.active ? 'Workspace · ' + state.project : 'Open workspace'
@@ -123,14 +144,15 @@
     previousQueue = signature
     goals.hidden = !results.length
     goals.replaceChildren(make('h2', {}, 'Goal checks'), ...results.slice().reverse().map(goalResult))
-    queue.replaceChildren(...items.map(i => make('li', {},
+    queue.replaceChildren(...items.map((i, index) => make('li', {},
       make('small', {}, [i.goal, i.depth ? 'Follow-up to #' + i.parent : '', i.state].filter(Boolean).join(' · ')), details(i),
+      i.state === 'todo' && !state.active && index > 0 && button('Move to front', () => send('prioritize', {id: i.id})),
       i.state === 'todo' && !state.active && button('Remove', () => send('remove', {id: i.id})))))
     if (!items.length) queue.textContent = 'No pending tasks'
   }
   project.onchange = () => { clearReply(); question.value = ''; render() }
   async function refresh() {
-    if (busy || !dialog.open) return
+    if (busy || !dialog.isConnected) return
     const current = ++version
     try {
       const snapshot = await get('/workspace')
@@ -160,7 +182,7 @@
       if (action === 'ask') showReply(body.reply)
       else clearReply()
       if (action === 'queue') goal.value = tasks.value = ''
-    } catch (e) { error.textContent = e.message }
+    } catch (e) { error.textContent = e.message; if (!dialog.open && dialog.isConnected) dialog.showModal() }
     finally { busy = false; render() }
   }
   setInterval(refresh, 2500)

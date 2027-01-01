@@ -19,6 +19,10 @@ def answer(project, text, activity):
     if words in ("start", "start queue", "resume", "resume work", "continue", "continue working", "resume queue"):
         return dict(text=f"Run the full {project.name} queue using the configured approval and shipping rules?",
                     proposal=dict(action="start"))
+    if words in ("run one", "run one task", "step", "run next task"):
+        return dict(text="Run one task under the configured rules and return control?", proposal=dict(action="step"))
+    if words in ("stop", "stop now", "stop the loop", "interrupt"):
+        return dict(text="Interrupt the active agent or test and pause this queue?", proposal=dict(action="interrupt"))
     if words in ("pause", "pause queue", "pause work", "pause after run"):
         return dict(text="Pause this queue after the current run?", proposal=dict(action="pause"))
     if match := re.fullmatch(r"(prioriti[sz]e|move up|show|what is|why is|describe) (?:task )?#?(\d{1,10})(?: blocked)?", words):

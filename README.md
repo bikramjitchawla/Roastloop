@@ -70,6 +70,21 @@ Running the same command again reconnects to it. Keep the printed link private.
 Anyone with the link and local access can register projects, run setup checks,
 build project images and queue work that spends your agent budget.
 
+### Everyday controls
+
+You can manage the loop from the dashboard. If you prefer the terminal,
+these are the four entry points shown by `roastloop --help`.
+
+| Command | What it does |
+|---|---|
+| `roastloop` | Open the workspace |
+| `roastloop goal "Add CSV export"` | Plan tasks and queue them for your review |
+| `roastloop pause` | Finish this run, then pause. Add `--now` to interrupt it |
+| `roastloop resume` | Continue the queue. Add `--one` to run at most one task |
+
+With multiple projects, add `--project NAME` to goal and resume. Pause targets
+the active workspace project by default.
+
 ### First project
 
 Select **Add a local project**. Enter a short project name, the absolute path
@@ -113,9 +128,15 @@ Use the commands shown on the board for human decisions and landing changes.
 If a task fails or is rejected, review and remove any blocked follow-up tasks
 before restarting the workspace queue.
 
-**Pause after run** lets the current run finish. For immediate stop requests,
-use `roastloop stop <run>` or `roastloop stop --all`. The workspace never clears
-a STOP file. Only one project queue can run in this workspace at a time.
+### Control the loop
+
+- **Pause after run** lets the current run finish. During planning it cancels the plan.
+- **Stop now** requests an interruption of the active workspace agent or test and pauses the queue. It cannot undo a push or deployment already underway.
+- While paused, use **Move to front** to prioritise a pending task. Prerequisites still apply.
+- **Run one task** gives control back after one task or at a required decision. Choose **Resume queue** for continuous work.
+- **Stop all projects** or `roastloop stop --all` blocks work until you manually remove the global STOP file (normally `~/.roastloop/STOP`). The workspace never clears a STOP file. Use `roastloop stop <run>` for a persistent stop on a specific run.
+
+Only one project queue can run in this workspace at a time.
 **Shut down workspace** exits the idle background process. After an
 interruption, reopen `roastloop`. If the same audited run is still waiting
 for your decision under unchanged settings, the workspace resumes watching
@@ -140,6 +161,8 @@ preview and require confirmation. A confirmed plan does use your agents.
 | Prioritise task 2 | Move pending work forward if prerequisites allow |
 | Plan: handle missing values | Propose a reviewed roadmap |
 | Pause | Pause after the current run or cancel planning |
+| Stop now | Interrupt active workspace work and pause the queue |
+| Run one task | Run at most one task and pause |
 | Resume work | Start the selected project's queue |
 
 Pause the worker before changing task order. Approval, rejection, answers,
@@ -195,7 +218,9 @@ design before another build. This can happen once per run and consumes
 existing design, fix and agent budgets. The original test requirements
 carry forward. Human decisions and exhausted limits still pause the run.
 
-## Commands
+## Advanced command reference
+
+Use `roastloop --help-all` to see every command. Existing scripts still work.
 
 | Command | What it does |
 |---|---|

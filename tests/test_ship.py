@@ -174,3 +174,12 @@ def test_quiet_hours(lab):
     for bad in ("Mon 16:00-08:00", "Someday 08:00-09:00", "08:00-09:00", "Mon 8-9"):
         with pytest.raises(config.ConfigError):
             ship.parse_quiet(bad)
+
+
+def test_stop_before_push_leaves_remote_unchanged(lab, ready):
+    head = ready()
+    controller.approve(lab.run, head)
+    (lab.run.folder / "STOP").touch()
+    with pytest.raises(RunError, match="stopped before the push"):
+        ship.ship(lab.run)
+    assert tip(ready.server) == lab.s["base"] and not ready.target.exists()

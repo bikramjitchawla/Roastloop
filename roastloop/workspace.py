@@ -2,6 +2,7 @@
 import fcntl
 import hashlib
 import hmac
+import http.client
 import json
 import os
 import re
@@ -26,6 +27,7 @@ class Jobs:
     def __init__(self):
         self.lock = threading.Lock()
         self.pause = threading.Event()
+        self.interrupt = threading.Event()
         self.thread = None
         self.closing = False
         self.planning = False
@@ -102,7 +104,7 @@ class Jobs:
                         result = cli.cmd_image(args)
                         self.say("Image build failed. See workspace.log" if result else "Test image built")
                 return
-            self.run(project, goal)
+            self.run(project, goal, single=action == "step")
         except (RunError, config.ConfigError, gitops.GitError, OSError, ValueError, subprocess.TimeoutExpired) as exc:
             self.say(f"Stopped: {exc}")
         finally:
@@ -137,11 +139,24 @@ class Jobs:
                 self.name = name
                 self.say(f"Registered {name}. Review {cli.projects() / name} before building the test image.")
                 return
-            if action == "pause":
+            if action == "stop-all":
+                store.home().mkdir(mode=0o700, parents=True, exist_ok=True)
+                (store.home() / "STOP").touch()
+                self.interrupt.set()
+                self.pause.set()
+                self.checkpoint(None, "paused")
+                self.say("Global STOP is in place")
+                return
+            if action in ("pause", "interrupt"):
                 if name is not None and name != self.name:
                     raise RunError("select the active project first")
                 if self.mode in ("doctor", "image"):
                     raise RunError("setup already running")
+                if action == "interrupt":
+                    self.interrupt.set()
+                    self.say("Stopping active work")
+                else:
+                    self.say("Pause requested. No further tasks will start.")
                 self.pause.set()
                 if self.active():
                     self.checkpoint(None, "paused")
@@ -163,7 +178,7 @@ class Jobs:
             if action == "queue":
                 todo.add_goal(name, data.get("goal"), data.get("tasks"))
                 return
-            if action not in ("start", "plan", "doctor", "image") or self.active():
+            if action not in ("start", "step", "plan", "doctor", "image") or self.active():
                 raise RunError("unknown action or queue already active")
             if (store.home() / "STOP").exists():
                 raise RunError("global STOP is in place")
@@ -179,6 +194,7 @@ class Jobs:
                 self.message = "Building test image"
             elif action == "doctor":
                 self.message = "Checking setup"
+            self.interrupt.clear()
             self.pause.clear()
             self.checkpoint(project, "queue" if action == "start" else action)
             self.thread = threading.Thread(target=self._execute, args=(project, action, goal), daemon=False)
@@ -187,7 +203,12 @@ class Jobs:
     def say(self, text):
         self.message = report.clean(text).strip()
 
-    def run(self, project, goal=None):
+    def _work(self, run):
+        run.interrupt = self.interrupt
+        if not self.interrupt.is_set():
+            cli.work(run)
+
+    def run(self, project, goal=None, single=False):
         try:
             with todo.one_at_a_time(project.name):
                 if goal:
@@ -199,7 +220,7 @@ class Jobs:
                     tasks = planner.run()
                     self.say(f"Reviewed and queued {len(tasks)} tasks. Claude estimate ${planner.usd:.2f}. Select Start queue to run.")
                     return
-                worker = todo.Worker(project, cli._begin, cli.work, self.say)
+                worker = todo.Worker(project, cli._begin, self._work, self.say)
                 while not self.pause.is_set():
                     if (store.home() / "STOP").exists():
                         raise RunError("global STOP is in place")
@@ -214,6 +235,9 @@ class Jobs:
                                 self.pause.wait(todo.WAIT)
                                 continue
                             result = goals.Evaluation(project, batch, self.say, self.pause.is_set).run()
+                            if single:
+                                self.pause.set()
+                                return
                             if result["status"] == "needs review":
                                 self.say(result["reason"] + ". Inspect the goal checks.")
                                 return
@@ -223,7 +247,18 @@ class Jobs:
                                 i.get("goal_id") == pending["goal_id"] and i["note"] in ("failed", "rejected")
                                 for i in items):
                             raise RunError("An earlier goal task failed or was rejected. Review the queue first.")
+                    if self.pause.is_set():
+                        break
                     result = worker.look()
+                    if single and (worker.did or result == "wait"):
+                        self.pause.set()
+                        if result == "worked":
+                            item = next(i for i in todo.read(project.name)["items"] if i["state"] == "doing")
+                            latest = store.find(item["run"])
+                            self.say(f"Queue paused · {latest.state['reason'] or latest.state['status']}")
+                        elif result == "stopped":
+                            self.say("Run stopped. Resume when ready.")
+                        return
                     if result in ("over", "stopped"):
                         if result == "stopped":
                             self.say("Run stopped")
@@ -234,7 +269,7 @@ class Jobs:
                                 if self.mode == "queue" and not self.pause.is_set():
                                     self.checkpoint(project, "queue")
                         self.pause.wait(3)
-                self.say("Queue paused")
+                self.say("Run stopped" if self.interrupt.is_set() else "Queue paused")
         except (RunError, config.ConfigError, gitops.GitError, OSError, ValueError) as exc:
             self.say(f"Stopped: {exc}")
         except Exception:
@@ -297,6 +332,45 @@ def server():
 
 
 def launch():
+    url = connect()
+    print(url)
+    webbrowser.open(url)
+    return 0
+
+
+def control(action, project, goal=None, now=False, one=False):
+    """Send a typed command only to the authenticated loopback workspace."""
+    if action != "pause" and not project:
+        names = registered()
+        if len(names) != 1:
+            raise RunError("select a project with --project NAME" if names else "open roastloop to register a project")
+        project = names[0]
+    if project is not None and project not in registered():
+        raise RunError("unknown project")
+    operation = {"pause": "interrupt" if now else "pause", "goal": "plan",
+                 "resume": "step" if one else "start"}[action]
+    payload = {"action": operation, "project": project}
+    if action == "goal":
+        payload["goal"] = roadmap.goal_text(goal)
+    url = connect(start=action != "pause")
+    origin, token = url.split("/#")
+    connection = http.client.HTTPConnection("127.0.0.1", int(origin.rsplit(":", 1)[1]), timeout=10)
+    try:
+        connection.request("POST", "/workspace", json.dumps(payload),
+                           {"Origin": origin, "X-Board-Key": token, "Content-Type": "application/json"})
+        response = connection.getresponse()
+        body = json.loads(response.read())
+        if response.status != 200:
+            raise RunError(body.get("error", "workspace refused the request"))
+        print(report.clean(body["message"]))
+    except (OSError, ValueError, http.client.HTTPException) as exc:
+        raise RunError("workspace connection failed. Check the dashboard before retrying") from exc
+    finally:
+        connection.close()
+    return 0
+
+
+def connect(start=True):
     home = store.home()
     home.mkdir(parents=True, exist_ok=True, mode=0o700)
     link = home / "workspace.url"
@@ -306,6 +380,8 @@ def launch():
         except BlockingIOError:
             child = None
         else:
+            if not start:
+                raise RunError("no workspace worker is running")
             link.unlink(missing_ok=True)
             log = os.open(home / "workspace.log", os.O_CREAT | os.O_APPEND | os.O_WRONLY, 0o600)
             with os.fdopen(log, "a") as output:
@@ -318,9 +394,7 @@ def launch():
             if link.exists():
                 url = link.read_text().strip()
                 if re.fullmatch(r"http://127\.0\.0\.1:[0-9]+/#[A-Za-z0-9_-]{32}", url):
-                    print(url)
-                    webbrowser.open(url)
-                    return 0
+                    return url
             time.sleep(.05)
     raise RunError("workspace did not start. Check workspace.log")
 

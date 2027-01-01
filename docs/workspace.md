@@ -95,6 +95,21 @@ STOP files, audit trail and lock status. Only monitoring a pending decision
 can restart automatically. The worker never replays an interrupted setup,
 planning request, push or deployment. Paused queues stay paused.
 
+## Sixth milestone
+
+The dashboard and terminal share a workspace worker. The launcher, goal,
+pause and resume cover everyday use. The terminal sends actions through
+the authenticated local workspace endpoint. Pause never starts a server.
+
+A normal pause lets the current run finish. An immediate stop also signals
+the running agent or test through the worker's interruption event. Resuming
+the queue resets that event while preserving file-based stops. Single-task
+mode pauses before another task starts. Neither a paused queue nor a
+single-task request restarts automatically after a workspace restart.
+
+Human approvals and landing remain terminal actions. Stop requests cannot
+roll back an external operation that has already started.
+
 ## Checks
 
 Use `python -m pytest -q`. Workspace tests exercise the local HTTP API,

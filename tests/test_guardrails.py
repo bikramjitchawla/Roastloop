@@ -999,3 +999,40 @@ def test_workspace_recovery_respects_stop_and_pause(lab, steps, monkeypatch):
         fresh.command({"action": "pause"})
         fresh.thread.join(5)
     assert len(store.runs()) == 1 and not fresh.active()
+
+
+def test_stop_now_interrupts_agent_and_only_explicit_resume_continues(lab, steps):
+    from roastloop import workspace
+    steps["claude"].insert(0, {"sleep": 45, "answer": {}})
+    folder = cli.projects() / "demo"
+    demo.project(folder, steps, {"stats.py": demo.CODE, "test_stats.py": demo.TEST})
+    todo.add_goal("demo", "Improve stats", ["Check zeros", "Check negatives"])
+    jobs = workspace.Jobs()
+    jobs.command(dict(action="start", project="demo"))
+    for _ in range(200):
+        if (folder / "scenario.calls.jsonl").exists():
+            break
+        time.sleep(.05)
+    jobs.command(dict(action="interrupt", project="demo"))
+    jobs.thread.join(8)
+    assert not jobs.active() and jobs.mode == "paused"
+    run, = store.runs()
+    assert run.state["status"] == "stopped"
+    assert todo.read("demo")["items"][1]["state"] == "todo"
+    fresh = workspace.Jobs()
+    fresh.recover()
+    assert not fresh.active()
+    fresh.command(dict(action="step", project="demo"))
+    fresh.thread.join(15)
+    run.reload()
+    assert not fresh.active() and run.state["status"] == "ready" and len(store.runs()) == 1
+
+
+def test_workspace_stop_all_is_persistent(lab):
+    from roastloop import workspace
+    jobs = workspace.Jobs()
+    jobs.command({"action": "stop-all"})
+    assert (store.home() / "STOP").exists()
+    with pytest.raises(RunError):
+        jobs.command({"action": "clear-stop"})
+    assert (store.home() / "STOP").exists()

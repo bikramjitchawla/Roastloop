@@ -199,3 +199,81 @@ def test_image_build_receives_only_project_settings(web, tmp_path, monkeypatch):
             break
         time.sleep(.05)
     assert seen == [{"project": "stats", "repo": None}]
+
+
+def test_primary_help_preserves_advanced_commands(capsys):
+    with pytest.raises(SystemExit):
+        cli.main(["--help"])
+    brief = capsys.readouterr().out
+    assert all(word in brief for word in ("goal", "pause", "resume", "--help-all", "--now"))
+    assert "suggest" not in brief and "doctor" not in brief
+    with pytest.raises(SystemExit):
+        cli.main(["--help-all"])
+    full = capsys.readouterr().out
+    assert "suggest" in full and "doctor" in full
+    assert cli.parser().parse_args(["resume", "old-run"]).run == "old-run"
+
+
+def idle(web):
+    for _ in range(180):
+        state = web()[1]
+        if not state["active"]:
+            return state
+        time.sleep(.1)
+    pytest.fail(state["message"])
+
+
+def test_one_run_returns_control_and_keeps_pending_work(web):
+    web(goal)
+    assert web(dict(start, action="step"))[0] == 200
+    state = idle(web)
+    assert state["mode"] == "paused"
+    assert len(store.runs()) == 1 and store.runs()[0].state["status"] == "ready"
+    assert todo.read("demo")["items"][1]["state"] == "todo"
+    assert "approval" in state["message"]
+
+
+def test_pause_after_current_run_finishes_without_interrupting_it(web):
+    web(goal)
+    web(start)
+    for _ in range(120):
+        if store.runs():
+            break
+        time.sleep(.05)
+    assert web(dict(start, action="pause"))[0] == 200
+    assert idle(web)["mode"] == "paused"
+    assert store.runs()[0].state["status"] == "ready"
+    assert todo.read("demo")["items"][1]["state"] == "todo"
+
+
+def test_cli_controls_reach_running_workspace(lab, steps, capsys):
+    folder = cli.projects() / "demo"
+    task = {"title": "Handle empty sequences", "file": "stats.py", "quote": "def average(numbers):", "line": 1,
+            "done": ["Returns zero"], "why": "Avoid division by zero", "kind": "bug", "risk": "low",
+            "size": 4, "files": ["stats.py"], "depends_on": []}
+    steps["claude"].insert(0, {"answer": {"ideas": [task]}})
+    steps["codex"].insert(0, {"answer": {"checks": [{"id": 1, "reason": "ok", "worth": "high",
+                                                    "risk": "low", "verdict": "keep"}]}})
+    demo.project(folder, steps, {"stats.py": demo.CODE, "test_stats.py": demo.TEST})
+    with workspace.server() as server, (store.home() / "workspace.lock").open("a") as lock:
+        import fcntl
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        store.write_private(store.home() / "workspace.url", workspace.board.address(server))
+        thread = threading.Thread(target=server.serve_forever)
+        thread.start()
+        try:
+            assert cli.main(["goal", "Improve averages"]) == 0
+            server.jobs.thread.join(10)
+            assert len(todo.read("demo")["items"]) == 1 and not store.runs()
+            assert cli.main(["resume", "--one"]) == 0
+            server.jobs.thread.join(12)
+            assert server.jobs.mode == "paused" and store.runs()[0].state["status"] == "ready"
+            assert cli.main(["resume", "-p", "demo"]) == 0
+            assert cli.main(["pause", "--now"]) == 0
+            server.jobs.thread.join(5)
+            assert not server.jobs.active() and len(store.runs()) == 1
+            assert server.key not in capsys.readouterr().out
+        finally:
+            server.jobs.pause.set()
+            server.shutdown()
+            thread.join()

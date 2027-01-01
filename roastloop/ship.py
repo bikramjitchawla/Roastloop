@@ -209,6 +209,8 @@ def _push(run: Run, project: Project, commit: str, done: dict, say) -> None:
     if theirs not in (run.state["base"], commit):
         raise RunError(f"{name} on {project.ship.remote} has moved since this run started ({theirs[:8]}). The mix of both was never tested or approved: start a new run")
     if theirs != commit:
+        if run.stop_requested():
+            raise RunError("stopped before the push")
         say(f"- Pushing {commit[:8]} to {name}")
         _git([own, "push", "-q", url, f"{commit}:{ref}"])       # without force: git itself refuses anything but a step forward
     if remote_tip(project, ref) != commit:
@@ -242,6 +244,8 @@ def _deploy(run: Run, project: Project, commit: str, done: dict, say, sleep) -> 
     try:
         gitops._git(["clone", "-q", "--no-hardlinks", "--no-checkout", str(run.folder / "repo.git"), str(fresh)])
         gitops._git(["-C", str(fresh), "checkout", "-q", "--detach", commit])
+        if run.stop_requested():
+            raise RunError("stopped before the deploy")
         say(f"- Deploying {commit[:8]}")
         r = process.run([os.path.expanduser(x) for x in project.ship.deploy], fresh, process.clean_env(YOURS), project.ship.deploy_minutes, step / "deploy")
     finally:

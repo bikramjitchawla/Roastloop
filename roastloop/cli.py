@@ -79,12 +79,12 @@ def work(run) -> int:
 
 def _finished(run, status: str) -> str:
     """A finished run that your own rules let pass goes on by itself."""
-    if status == "ready" and Project.from_dict(run.state["project"]).auto.approve:
+    if status == "ready" and not run.stop_requested() and Project.from_dict(run.state["project"]).auto.approve:
         if reasons := controller.by_rules(run):
             print("- This one is for you to decide:\n" + "\n".join(f"  - {report.clean(x)}" for x in reasons))
         else:
             print(f"- Your rules approved {run.state['head'][:8]}, so it did not come to you.")
-            if run.state["project"]["ship"]["push"]:
+            if run.state["project"]["ship"]["push"] and not run.stop_requested():
                 ship.ship(run)
             status = "approved"
     return status
@@ -235,7 +235,17 @@ def cmd_work(a) -> int:
     return {"done": 1 if any(w.broke for w in workers) else 0, "waiting": 3, "stopped": 4}[how]
 
 
+def cmd_queue(a) -> int:
+    from . import workspace
+    return workspace.control(a.action, a.project, getattr(a, "goal", None), getattr(a, "now", False),
+                             getattr(a, "one", False))
+
+
 def cmd_resume(a) -> int:
+    if not a.run:
+        return cmd_queue(a)
+    if getattr(a, "one", False) or getattr(a, "project", None):
+        raise RunError("use resume with either a run ID or queue options")
     run = store.find(a.run)
     if warning := _stop_warning():
         print(f"- WARNING  {warning}")
@@ -535,16 +545,21 @@ def cmd_demo(a) -> int:
     return work(prepare())
 
 
-def parser() -> argparse.ArgumentParser:
-    p = argparse.ArgumentParser(prog="roastloop", description="Claude builds, Codex reviews, a script referees, you approve.")
+def parser(advanced=False) -> argparse.ArgumentParser:
+    p = argparse.ArgumentParser(prog="roastloop", formatter_class=argparse.RawDescriptionHelpFormatter,
+        usage="roastloop [command] [options]",
+        description="All commands" if advanced else "Everyday controls\n  roastloop       Open or reconnect to the workspace",
+        epilog="Use roastloop pause --now to interrupt the workspace worker. Use roastloop stop --all to block all projects.")
+    p.add_argument("--help-all", action="help", help="show all commands, including advanced operations")
     p.add_argument("--version", action="version", version=__version__)
     sub = p.add_subparsers(required=True, metavar="command")
 
     def add(name, fn, text, *args):
-        c = sub.add_parser(name, help=text, description=text)
+        visible = advanced or name in ("goal", "pause", "resume")
+        c = sub.add_parser(name, description=text, **({"help": text} if visible else {}))
         for flags, options in args:
             c.add_argument(*flags, **options)
-        c.set_defaults(fn=fn)
+        c.set_defaults(fn=fn, action=name)
 
     run = (["run"], {"help": "run id, or the start of one"})
     project = (["project"], {"help": "a project name, or a .toml file"})
@@ -552,6 +567,13 @@ def parser() -> argparse.ArgumentParser:
     models_for = [([f"--{n}"], {"help": h}) for n, h in (
         ("design", "Claude model for the plan"), ("build", "Claude model for building"), ("claude-effort", "how hard Claude thinks"),
         ("review", "Codex model for the reviews"), ("codex-effort", "how hard Codex thinks"))]
+    target = (["--project", "-p"], {"help": "registered project name, optional for a single project"})
+    add("goal", cmd_queue, "Plan a goal and queue it for review", (["goal"], {"help": "a quoted goal"}), target)
+    add("pause", cmd_queue, "Pause after this run, or interrupt with --now", target,
+        (["--now"], {"action": "store_true", "help": "interrupt active workspace agents and tests"}))
+    add("resume", cmd_resume, "Continue a queue, run --one task, or resume a run ID", target,
+        (["--one"], {"action": "store_true", "help": "return control after one task"}),
+        (["run"], {"nargs": "?", "help": "existing run ID to resume directly"}))
     add("eval", cmd_eval, "Measure how well Codex reviews, with changes whose right answer is known",
         (["project"], {"nargs": "?", "help": "use the Codex model of this project"}),
         *[m for m in models_for if m[0][0] in ("--review", "--codex-effort")],
@@ -589,7 +611,6 @@ def parser() -> argparse.ArgumentParser:
     add("diff", cmd_diff, "Show the change", run)
     add("stop", cmd_stop, "Stop a run safely, or all of them", (["run"], {"nargs": "?", "help": "run id, or the start of one"}),
         (["--all"], {"action": "store_true", "help": "stop every run, and let none start until you delete the STOP file"}))
-    add("resume", cmd_resume, "Continue after a stop, a crash, a failure or your decision", run)
     add("answer", cmd_answer, "Answer a question or give guidance", run, (["text"], {}), go_on)
     add("rule", cmd_rule, "Settle a finding the agents disagree on", run, (["finding"], {}),
         (["decision"], {"choices": ["fix", "drop"]}), (["--note"], {"default": "", "help": "why; both agents will see it"}), go_on)
@@ -612,7 +633,7 @@ def main(argv=None) -> int:
         if not argv:
             from . import workspace
             return workspace.launch()
-        a = parser().parse_args(argv)
+        a = parser(advanced=argv == ["--help-all"]).parse_args(argv)
         return a.fn(a)
     except (RunError, ConfigError, GitError) as e:
         print(f"- {report.clean(e)}", file=sys.stderr)

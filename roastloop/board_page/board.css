@@ -238,3 +238,10 @@ dl { margin: 0; } dt:first-child { margin-top: 0; }
 #workspace-reply:not(:empty) { padding: 12px; background: var(--table-2); border-radius: 8px; margin-top: 10px; overflow-wrap: anywhere; }
 #workspace-reply button { margin: 8px 10px 0 0; }
 #workspace > [role=status] { font-weight: 600; color: var(--ink); }
+#flow-controls { position: sticky; top: -24px; z-index: 2; padding: 10px 0; background: var(--panel); }
+#workspace #flow-controls, #workspace #flow-controls button { flex: 1 1 auto; }
+#workspace button.danger, #board-stop {
+  border: 1px solid var(--stop); border-radius: 8px; padding: 8px 12px; color: var(--stop); background: var(--panel);
+}
+#workspace #flow-controls .danger, #board-stop { color: var(--panel); background: var(--stop); font-weight: 700; }
+#board-stop { display: block; margin: 0 10px 12px; overflow-wrap: anywhere; }

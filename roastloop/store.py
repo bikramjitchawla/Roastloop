@@ -72,6 +72,7 @@ class Run:
     def __init__(self, folder: Path):
         self.folder = Path(folder)
         self.state: dict = {}
+        self.interrupt = None  # scoped to the worker handling this run
 
     @classmethod
     def create(cls, folder: Path, state: dict) -> "Run":
@@ -203,7 +204,8 @@ class Run:
         return self.state["status"] == "running"
 
     def stop_requested(self) -> bool:
-        return (self.folder / "STOP").exists() or (home() / "STOP").exists()
+        return ((self.folder / "STOP").exists() or (home() / "STOP").exists()
+                or (self.interrupt is not None and self.interrupt.is_set()))
 
 
 def missed_stops() -> list[str]:
