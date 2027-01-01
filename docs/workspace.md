@@ -10,8 +10,9 @@ new database or runtime dependency is required.
 The workspace extends the existing board handler only on its own server.
 Requests for changes require the exact loopback host, matching browser
 origin, JSON and a key from the URL fragment. The handler accepts a fixed
-set of operations. It does not accept shell commands, executable paths,
-approvals or project configuration changes.
+set of operations. Project registration saves a container test command in
+a new configuration. The workspace cannot approve changes or run arbitrary
+host commands supplied in chat.
 
 Goal batches use the existing atomic queue file. Each task has a goal ID
 and goal text, plus the normal task ID, status and run reference. The worker
@@ -78,6 +79,22 @@ paths and memory addresses. The controller keeps the current diff, original
 test obligations, open findings and spent budgets. A revised design must
 go through independent review. The board records retry and replan events.
 
+## Fifth milestone
+
+Local onboarding uses the CLI templates. Registration requires an existing
+checkout root and local branch. The workspace offers setup diagnostics and
+a confirmed build of the registered project's test image. Ask Roastloop
+recognizes a fixed vocabulary and returns text or a proposed operation.
+Confirmation routes through the regular authenticated workspace handler.
+Queue reordering uses the existing project lock and checks prerequisites.
+
+The background worker atomically saves `workspace-state.json` at transitions
+and every five seconds. The process lock still controls ownership. On a new
+launch, recovery checks the saved run ID, project configuration fingerprint,
+STOP files, audit trail and lock status. Only monitoring a pending decision
+can restart automatically. The worker never replays an interrupted setup,
+planning request, push or deployment. Paused queues stay paused.
+
 ## Checks
 
 Use `python -m pytest -q`. Workspace tests exercise the local HTTP API,
@@ -90,9 +107,9 @@ rejected requests and STOP handling. The stand-ins use temporary Git repos.
   Current recovery revises its design within the same run.
 - Track milestones and attempts. Goal checks currently follow per-run
   integration. A future staging branch could validate before release.
-- Add a recovery journal and heartbeat before enabling automatic restart
-  of interrupted work. Today the owner restarts the saved queue explicitly.
-- Add project setup and authenticated decision controls while retaining the
-  independent human authorization boundary. Keep the phone board read-only.
+- Extend automatic recovery beyond waiting for decisions only after
+  recording which operations are safe to retry.
+- Keep human decisions restricted to a trusted terminal and the phone
+  board read-only.
 - Expand to multiple independent queues after testing repository conflicts,
   shared budgets and shutdown under load.

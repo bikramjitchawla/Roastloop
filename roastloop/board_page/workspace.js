@@ -14,15 +14,53 @@
   const pause = button('Pause after run', () => send('pause'))
   const quit = button('Shut down workspace', () => send('quit'))
   const opener = button('Open workspace', () => { dialog.showModal(); refresh() })
+  const name = make('input', {placeholder: 'my-app', maxlength: 64})
+  const repo = make('input', {placeholder: '~/code/my-app'})
+  const base = make('input', {value: 'main'})
+  const test = make('input', {value: 'python -m pytest -q'})
+  const register = button('Register project', () => send('register', {
+    project: name.value.trim(), repo: repo.value.trim(), base: base.value.trim(), test: test.value.trim()
+  }))
+  const onboarding = make('details', {id: 'register-project'}, make('summary', {}, 'Add a local project'),
+    make('label', {}, 'Project name', name), make('label', {}, 'Repository path', repo),
+    make('label', {}, 'Local branch', base), make('label', {}, 'Test command inside the container', test),
+    make('p', {}, 'Creates new settings using the Python template. Review the Containerfile and project settings before building.'),
+    register)
+  const diagnostics = make('pre', {'aria-live': 'polite'})
+  const doctor = button('Check setup', () => send('doctor'))
+  const build = button('Build test image', () => {
+    if (confirm('Build the configured Containerfile for ' + project.value + '? This can download dependencies and run build steps.')) send('image')
+  })
+  const setup = make('details', {}, make('summary', {}, 'Project setup'), make('div', {}, doctor, build), diagnostics)
+  const question = make('input', {maxlength: 500, placeholder: 'Status, budget, why is task 2 blocked?'})
+  const ask = button('Ask', () => send('ask', {text: question.value}))
+  const reply = make('section', {id: 'workspace-reply', 'aria-live': 'polite'})
+  const clearReply = () => reply.replaceChildren()
+  question.addEventListener('input', clearReply)
+  question.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.isComposing) ask.click() })
+  function showReply(answer) {
+    clearReply()
+    reply.append(make('p', {}, answer.text))
+    const op = answer.proposal
+    if (op && ['prioritize', 'pause', 'plan', 'start'].includes(op.action)) {
+      const selected = project.value
+      reply.append(button('Confirm for ' + selected, () => {
+        if (project.value === selected) { clearReply(); send(op.action, op) }
+      }), button('Cancel', clearReply))
+    }
+  }
+  const heartbeat = make('small', {})
   const dialog = make('dialog', {id: 'workspace', 'aria-label': 'Workspace'},
     make('div', {}, make('h1', {}, 'Workspace'), button('Close', () => dialog.close())),
-    make('label', {}, 'Project', project),
+    onboarding, make('label', {}, 'Project', project), setup,
+    make('label', {}, 'Ask Roastloop', question), make('div', {}, ask), reply,
+    make('small', {}, 'Local commands · Queue, budget, show task 2, prioritise task 2, pause, resume or Plan: …'),
     make('label', {}, 'Goal', goal),
     make('div', {}, plan),
     make('p', {}, 'Uses your agent budget. Review the proposed tasks here before starting the queue.'),
     make('details', {}, make('summary', {}, 'Write tasks manually'), make('label', {}, 'One testable outcome per line', tasks), add),
-    error,
-    make('h2', {}, 'Project queue'), queue, goals, message,
+    error, message, heartbeat,
+    make('h2', {}, 'Project queue'), queue, goals,
     make('p', {}, 'Start runs the full queue in order. Goals can trigger reviewed follow-up tasks. Your agent costs, approval rules and any configured automatic shipping apply.'),
     make('div', {}, start, pause, quit))
   $('brand').after(opener)
@@ -53,12 +91,20 @@
   function render() {
     if (!state) return
     const names = Object.keys(state.queues)
+    if (!names.length) onboarding.open = true
     if (names.join() !== Array.from(project.options, o => o.value).join()) {
       const prior = project.value
       project.replaceChildren(...names.map(n => make('option', {}, n)))
       project.value = names.includes(prior) ? prior : state.project || names[0]
       if (project.selectedIndex < 0) project.selectedIndex = 0
     }
+    project.disabled = busy || !names.length
+    register.disabled = busy || state.active
+    setup.hidden = !names.length
+    doctor.disabled = build.disabled = busy || state.active || state.stopped
+    diagnostics.textContent = state.diagnostics[project.value] || ''
+    ask.disabled = question.disabled = busy || !names.length
+    heartbeat.textContent = state.active && state.heartbeat ? 'Worker heartbeat · ' + new Date(state.heartbeat).toLocaleTimeString() : ''
     const items = state.queues[project.value] || []
     const results = state.goals[project.value] || []
     const checkPending = results.some(g => g.status === 'check pending')
@@ -69,7 +115,7 @@
     pause.textContent = state.planning ? 'Cancel planning' : 'Pause after run'
     start.disabled = busy || state.active || state.stopped || (!items.length && !checkPending)
     start.textContent = checkPending && !items.length ? 'Resume goal checks' : 'Start queue'
-    pause.disabled = busy || !state.active
+    pause.disabled = busy || !state.active || project.value !== state.project || ['doctor', 'image'].includes(state.mode)
     quit.disabled = busy || state.active
     opener.textContent = state.active ? 'Workspace · ' + state.project : 'Open workspace'
     const signature = JSON.stringify([project.value, items, results, state.active])
@@ -82,7 +128,7 @@
       i.state === 'todo' && !state.active && button('Remove', () => send('remove', {id: i.id})))))
     if (!items.length) queue.textContent = 'No pending tasks'
   }
-  project.onchange = render
+  project.onchange = () => { clearReply(); question.value = ''; render() }
   async function refresh() {
     if (busy || !dialog.open) return
     const current = ++version
@@ -104,6 +150,15 @@
       if (!r.ok) throw new Error(body.error)
       if (body.closed) { document.body.replaceChildren(make('p', {}, 'Workspace closed. You can close this tab.')); return }
       state = body
+      if (action === 'register') {
+        onboarding.open = false
+        setup.open = true
+        name.value = repo.value = ''
+        project.replaceChildren()
+        project.onchange()
+      }
+      if (action === 'ask') showReply(body.reply)
+      else clearReply()
       if (action === 'queue') goal.value = tasks.value = ''
     } catch (e) { error.textContent = e.message }
     finally { busy = false; render() }

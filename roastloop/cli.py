@@ -422,16 +422,16 @@ def cmd_image(a) -> int:
     return subprocess.run([eng, "build", "-t", project.verify.image, "-f", str(folder / "Containerfile"), str(folder)]).returncode
 
 
-def cmd_doctor(a) -> int:
+def cmd_doctor(a, emit=print) -> int:
     project = load(project_file(a.project), a.repo)
     ok = True
 
     def line(good: bool, text: str) -> None:
         nonlocal ok
         ok &= good
-        print(f"- {'OK     ' if good else 'PROBLEM'}  {text}")
+        emit(f"- {'OK     ' if good else 'PROBLEM'}  {text}")
 
-    print("\n".join(f"- {x}" for x in models.describe(project)))
+    emit("\n".join(f"- {x}" for x in models.describe(project)))
     if warning := _stop_warning():
         line(False, warning)
     if (store.home() / "STOP").exists():
@@ -449,7 +449,7 @@ def cmd_doctor(a) -> int:
         line(True, f"{project.repo}: {project.base} is at {commit[:8]}")
         dirty = gitops._git(["-c", f"safe.directory={project.repo}", "-C", project.repo, "status", "--porcelain"]).strip()
         if dirty:
-            print("- NOTE     your checkout has uncommitted changes: a run does not see them")
+            emit("- NOTE     your checkout has uncommitted changes: a run does not see them")
     except GitError as e:
         line(False, f"{project.repo}: {e}")
     if project.verify.isolation == "container":
@@ -459,7 +459,7 @@ def cmd_doctor(a) -> int:
         except (ConfigError, RunError) as e:
             line(False, str(e))
     else:
-        print("- NOTE     tests run directly on this computer (verify.isolation = \"none\"), with your user's access")
+        emit("- NOTE     tests run directly on this computer (verify.isolation = \"none\"), with your user's access")
     try:
         problems = private.check(project)
         for text in problems:
@@ -468,7 +468,7 @@ def cmd_doctor(a) -> int:
             line(True, f"Codex's sandbox cannot read your {len(private.paths(project))} private paths or change files (tried just now)")
     except ConfigError as e:
         line(False, str(e))
-    print("- NOTE     sign-in is not checked here: run `claude` and `codex login` once yourself")
+    emit("- NOTE     sign-in is not checked here: run `claude` and `codex login` once yourself")
     return 0 if ok else 1
 
 

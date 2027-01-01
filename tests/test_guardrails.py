@@ -962,3 +962,40 @@ def test_inconclusive_verification_never_proves_a_test(lab, steps, monkeypatch):
     with pytest.raises(verify.Inconclusive):
         tdd.fails_without(None, type("WS", (), {"changes": lambda *a: [], "with_old": lambda *a: "old"})(),
                           "a", "b", None, None)
+
+
+def test_workspace_recovery_respects_stop_and_pause(lab, steps, monkeypatch):
+    from roastloop import workspace
+    monkeypatch.setenv("ROASTLOOP_PROJECTS", str(lab.folder))
+    file = demo.project(lab.folder / "demo", steps, {"stats.py": demo.CODE, "test_stats.py": demo.TEST})
+    project = config.load(file)
+    todo.add("demo", "Fix stats", ["Add tests"])
+    run = controller.create_run(project, demo.BRIEF)
+    assert controller.Controller(run).advance() == "ready"
+    with todo.change("demo") as data:
+        data["items"][0].update(state="doing", run=run.state["id"])
+    jobs = workspace.Jobs()
+    jobs.checkpoint(project, "queue")
+    stop = run.folder / "STOP"
+    stop.touch()
+    fresh = workspace.Jobs()
+    fresh.recover()
+    assert not fresh.active() and stop.exists()
+    stop.unlink()
+    with todo.change("demo") as data:
+        data["items"][0]["run"] = "different"
+    fresh.recover()
+    assert not fresh.active()
+    with todo.change("demo") as data:
+        data["items"][0]["run"] = run.state["id"]
+    jobs.checkpoint(project, "paused")
+    fresh.recover()
+    assert not fresh.active()
+    jobs.checkpoint(project, "queue")
+    fresh.recover()
+    try:
+        assert fresh.active() and fresh.name == "demo"
+    finally:
+        fresh.command({"action": "pause"})
+        fresh.thread.join(5)
+    assert len(store.runs()) == 1 and not fresh.active()

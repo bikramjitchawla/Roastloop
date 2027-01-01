@@ -331,3 +331,19 @@ def work(workers: list[Worker], wait: bool, sleep=time.sleep) -> str:
                 return "waiting"
             sleep(WAIT)
     return "done"
+
+
+def prioritize(name: str, number: int):
+    """Only move pending work, never leapfrog an unfinished prerequisite."""
+    with one_at_a_time(name), change(name) as data:
+        item = _item(data, number)
+        if item["state"] != "todo":
+            raise RunError("only pending tasks can move")
+        for key in item.get("depends_on", []):
+            dep = _item(data, key)
+            if dep["state"] != "done" or dep["note"] not in ("approved", "pushed", "deployed"):
+                raise RunError(f"task {number} needs prerequisite {key} first")
+        items = data["items"]
+        index = next(n for n, task in enumerate(items) if task["state"] == "todo")
+        items.remove(item)
+        items.insert(index, item)

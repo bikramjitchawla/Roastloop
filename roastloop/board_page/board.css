@@ -233,3 +233,8 @@ dl { margin: 0; } dt:first-child { margin-top: 0; }
 #goal-results details { border-bottom: 1px solid var(--line); padding: 6px 0; overflow-wrap: anywhere; }
 #goal-results code { display: block; margin: 4px 0 12px; color: var(--soft); }
 #goal-results p { margin: 4px 0; }
+#workspace :is(small, #register-project p) { display: block; font-size: .86rem; color: var(--soft); margin: 6px 0 10px; }
+#workspace pre { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 230px; overflow: auto; }
+#workspace-reply:not(:empty) { padding: 12px; background: var(--table-2); border-radius: 8px; margin-top: 10px; overflow-wrap: anywhere; }
+#workspace-reply button { margin: 8px 10px 0 0; }
+#workspace > [role=status] { font-weight: 600; color: var(--ink); }

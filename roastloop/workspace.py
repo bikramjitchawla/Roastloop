@@ -1,5 +1,6 @@
 """The owner's loopback workspace. The phone and demo boards never install this handler."""
 import fcntl
+import hashlib
 import hmac
 import json
 import os
@@ -9,8 +10,9 @@ import sys
 import threading
 import time
 import webbrowser
+from types import SimpleNamespace
 
-from . import board, cli, config, gitops, goals, report, roadmap, store, todo
+from . import board, cli, config, conversation, gitops, goals, onboarding, report, roadmap, store, todo
 from .store import RunError
 
 
@@ -29,6 +31,84 @@ class Jobs:
         self.planning = False
         self.name = ""
         self.message = "Idle"
+        self.mode = "idle"
+        self.diagnostics = {}
+        self.beat = None
+        self.tracked_run = None
+
+    def checkpoint(self, project, mode):
+        if project:
+            self.name = project.name
+        self.mode = mode
+        self.beat = store.now()
+        state = dict(mode=mode, project=self.name, at=self.beat)
+        if mode == "queue":
+            current = [i["run"] for i in todo.read(self.name)["items"] if i["state"] == "doing"]
+            self.tracked_run = state["run"] = current[0] if len(current) == 1 else None
+        if project:
+            state["config"] = hashlib.sha256(json.dumps(project.to_dict(), sort_keys=True).encode()).hexdigest()
+        store.write_atomic(store.home() / "workspace-state.json", json.dumps(state))
+
+    def recover(self):
+        """Reattach only to a known waiting run. Do not replay interrupted side effects."""
+        try:
+            state = json.loads((store.home() / "workspace-state.json").read_text())
+            if not isinstance(state, dict) or state.get("project") not in registered():
+                return
+            self.name = state["project"]
+            if state.get("mode") in ("idle", "paused"):
+                self.message = "Queue paused" if state["mode"] == "paused" else "Idle"
+                return
+            self.message = "Interrupted work detected. Review the queue before restarting."
+            if state.get("mode") != "queue" or (store.home() / "STOP").exists():
+                return
+            project = config.load(cli.project_file(self.name))
+            digest = hashlib.sha256(json.dumps(project.to_dict(), sort_keys=True).encode()).hexdigest()
+            if state.get("config") != digest:
+                return
+            current = [i for i in todo.read(self.name)["items"] if i["state"] == "doing"]
+            if len(current) != 1 or current[0]["run"] != state.get("run"):
+                return
+            run = store.find(current[0]["run"])
+            if (run.state["project"]["name"] != self.name or run.state["status"] not in ("ready", "needs_you")
+                    or run.stop_requested() or run.worked_on() or run.audit()):
+                return
+            self.command(dict(action="start", project=self.name))
+        except FileNotFoundError:
+            return
+        except (ValueError, KeyError, RunError, OSError, config.ConfigError):
+            self.message = "Could not recover the last session. Check project status before restarting."
+
+    def _execute(self, project, action, goal):
+        finished = threading.Event()
+
+        def heartbeat():
+            while not finished.wait(5):
+                with self.lock:
+                    if not finished.is_set():
+                        self.checkpoint(project, self.mode)
+
+        threading.Thread(target=heartbeat, daemon=True).start()
+        try:
+            if action in ("doctor", "image"):
+                args = SimpleNamespace(project=project.name, repo=None)
+                with todo.one_at_a_time(project.name):
+                    if action == "doctor":
+                        lines = []
+                        result = cli.cmd_doctor(args, emit=lines.append)
+                        self.diagnostics[project.name] = report.clean("\n".join(lines))
+                        self.say("Checks need attention" if result else "Setup checks passed")
+                    else:
+                        result = cli.cmd_image(args)
+                        self.say("Image build failed. See workspace.log" if result else "Test image built")
+                return
+            self.run(project, goal)
+        except (RunError, config.ConfigError, gitops.GitError, OSError, ValueError, subprocess.TimeoutExpired) as exc:
+            self.say(f"Stopped: {exc}")
+        finally:
+            finished.set()
+            with self.lock:
+                self.checkpoint(project, "paused" if self.pause.is_set() else "idle")
 
     def active(self):
         return bool(self.thread and self.thread.is_alive())
@@ -39,6 +119,7 @@ class Jobs:
         queues = {n: [{k: i.get(k) for k in ("id", "goal", "title", "state", "run", "note", "why", "files", "done", "review", "risk", "depends_on", "depth", "parent")}
                       for i in items[n] if i["state"] in ("todo", "doing")] for n in names}
         return dict(queues=queues, goals={n: goals.summary(items[n]) for n in names},
+                    diagnostics=self.diagnostics.copy(), heartbeat=self.beat, mode=self.mode,
                     active=self.active(), planning=self.planning and self.active(), project=self.name, message=self.message,
                     stopped=(store.home() / "STOP").exists())
 
@@ -49,11 +130,32 @@ class Jobs:
         with self.lock:
             if self.closing:
                 raise RunError("workspace closing")
+            if action == "register":
+                if self.active():
+                    raise RunError("finish the active operation before registering a project")
+                onboarding.register(data)
+                self.name = name
+                self.say(f"Registered {name}. Review {cli.projects() / name} before building the test image.")
+                return
             if action == "pause":
+                if name is not None and name != self.name:
+                    raise RunError("select the active project first")
+                if self.mode in ("doctor", "image"):
+                    raise RunError("setup already running")
                 self.pause.set()
+                if self.active():
+                    self.checkpoint(None, "paused")
                 return
             if name not in registered():
                 raise RunError("select a registered project")
+            if action == "ask":
+                activity = self.message if name == self.name else "Idle"
+                return conversation.answer(config.load(cli.project_file(name)), data.get("text"), activity)
+            if action == "prioritize" and type(data.get("id")) is int:
+                if self.active():
+                    raise RunError("pause the queue before changing task order")
+                todo.prioritize(name, data["id"])
+                return
             if action == "remove" and type(data.get("id")) is int:
                 with todo.one_at_a_time(name):
                     todo.skip(name, [data["id"]], "removed in workspace")
@@ -61,7 +163,7 @@ class Jobs:
             if action == "queue":
                 todo.add_goal(name, data.get("goal"), data.get("tasks"))
                 return
-            if action not in ("start", "plan") or self.active():
+            if action not in ("start", "plan", "doctor", "image") or self.active():
                 raise RunError("unknown action or queue already active")
             if (store.home() / "STOP").exists():
                 raise RunError("global STOP is in place")
@@ -71,8 +173,15 @@ class Jobs:
             goal = roadmap.goal_text(data.get("goal")) if action == "plan" else None
             self.planning = bool(goal)
             self.name, self.message = name, "Checking the project" if goal else "Starting"
+            if action == "image":
+                if project.verify.isolation != "container":
+                    raise RunError("this project does not use a container")
+                self.message = "Building test image"
+            elif action == "doctor":
+                self.message = "Checking setup"
             self.pause.clear()
-            self.thread = threading.Thread(target=self.run, args=(project, goal), daemon=False)
+            self.checkpoint(project, "queue" if action == "start" else action)
+            self.thread = threading.Thread(target=self._execute, args=(project, action, goal), daemon=False)
             self.thread.start()
 
     def say(self, text):
@@ -120,6 +229,10 @@ class Jobs:
                             self.say("Run stopped")
                         return
                     if result == "wait":
+                        if current and current["run"] != self.tracked_run:
+                            with self.lock:
+                                if self.mode == "queue" and not self.pause.is_set():
+                                    self.checkpoint(project, "queue")
                         self.pause.wait(3)
                 self.say("Queue paused")
         except (RunError, config.ConfigError, gitops.GitError, OSError, ValueError) as exc:
@@ -158,6 +271,7 @@ class Handler(board.Handler):
 
     def respond(self, write=False):
         try:
+            reply = None
             if write:
                 size = int(self.headers.get("Content-Length", "0"))
                 if not 0 < size <= 32768:
@@ -170,9 +284,9 @@ class Handler(board.Handler):
                         self.server.jobs.closing = True
                     self._json({"closed": True})
                     return self.server.shutdown()
-                self.server.jobs.command(data)
-            self._json(self.server.jobs.snapshot())
-        except (ValueError, RunError, config.ConfigError, OSError) as exc:
+                reply = self.server.jobs.command(data)
+            self._json(dict(self.server.jobs.snapshot(), reply=reply))
+        except (ValueError, RunError, config.ConfigError, gitops.GitError, OSError) as exc:
             self._json({"error": report.clean(exc)}, 400)
 
 
@@ -214,6 +328,7 @@ def launch():
 if __name__ == "__main__":
     with os.fdopen(int(sys.argv[1]), "a") as held, server() as app:
         path = store.home() / "workspace.url"
+        app.jobs.recover()
         store.write_private(path, board.address(app))
         try:
             app.serve_forever()

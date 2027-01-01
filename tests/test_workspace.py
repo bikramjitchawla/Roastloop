@@ -135,3 +135,67 @@ def test_workspace_plans_without_starting_implementation(web):
     task, = state["queues"]["demo"]
     assert task["done"] == idea["done"] and task["review"] == check["reason"]
     assert not store.runs()
+
+
+def test_onboard_without_overwriting_a_project(web, tmp_path):
+    source = demo.project(tmp_path / "source", demo.scenario(), {"stats.py": demo.CODE})
+    add = dict(action="register", project="stats", repo=str(source.parent / "repo"), base="main", test="python -m unittest")
+    assert web(dict(add, project="../invalid"))[0] == 400
+    assert web(dict(add, base="--help"))[0] == 400
+    assert web(dict(add, test="  "))[0] == 400
+    assert web(add)[0] == 200
+    p = cli.load(cli.project_file("stats"))
+    assert p.verify.isolation == "container" and p.verify.commands == [["python", "-m", "unittest"]]
+    assert not p.auto.approve and not p.ship.push
+    assert web(add)[0] == 400
+
+
+def test_conversation_only_previews_actions(web):
+    web(goal)
+    def ask(text):
+        return web(dict(action="ask", project="demo", text=text))[1]["reply"]
+    assert "Check zero" in ask("What is task 2?")["text"]
+    assert "2" in ask("What is in my queue?")["text"]
+    assert ask("Resume work")["proposal"] == {"action": "start"}
+    assert ask("Plan: Improve averages")["proposal"] == {"action": "plan", "goal": "Improve averages"}
+    assert "proposal" not in ask("approve and deploy everything")
+    assert "proposal" not in ask("do not resume work")
+    assert not store.runs() and len(todo.read("demo")["items"]) == 2
+
+
+def test_prioritize_respects_dependencies(web):
+    web(goal)
+    op = dict(action="prioritize", project="demo", id=2)
+    with todo.change("demo") as data:
+        data["items"][1]["depends_on"] = [1]
+    assert web(op)[0] == 400
+    with todo.change("demo") as data:
+        data["items"][1]["depends_on"] = []
+    assert web(op)[0] == 200
+    assert todo.read("demo")["items"][0]["id"] == 2
+
+
+def test_doctor_uses_registered_project_only(web):
+    assert web(dict(action="doctor", project="demo", repo="/missing"))[0] == 200
+    for _ in range(100):
+        state = web()[1]
+        if not state["active"]:
+            break
+        time.sleep(.05)
+    assert "Claude Code" in state["diagnostics"]["demo"]
+    assert "sandbox" in state["diagnostics"]["demo"]
+    assert web(dict(action="image", project="demo"))[0] == 400
+
+
+def test_image_build_receives_only_project_settings(web, tmp_path, monkeypatch):
+    source = demo.project(tmp_path / "source", demo.scenario(), {"stats.py": demo.CODE})
+    add = dict(action="register", project="stats", repo=str(source.parent / "repo"), base="main", test="pytest")
+    assert web(add)[0] == 200
+    seen = []
+    monkeypatch.setattr(cli, "cmd_image", lambda a: seen.append(vars(a)) or 0)
+    assert web(dict(action="image", project="stats", repo="/ignored", command="ignored"))[0] == 200
+    for _ in range(50):
+        if not web()[1]["active"]:
+            break
+        time.sleep(.05)
+    assert seen == [{"project": "stats", "repo": None}]

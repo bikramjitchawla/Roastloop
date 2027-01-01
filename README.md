@@ -65,9 +65,26 @@ roastloop start myapp --brief example --attach ~/notes/fees.md --attach https://
 
 ## Local workspace
 
-After setup, run `roastloop` with no arguments. It opens a private local workspace.
+After installation, run `roastloop` with no arguments. It opens a private local workspace.
 Running the same command again reconnects to it. Keep the printed link private.
-Anyone with the link and local access can queue work and spend your agent budget.
+Anyone with the link and local access can register projects, run setup checks,
+build project images and queue work that spends your agent budget.
+
+### First project
+
+Select **Add a local project**. Enter a short project name, the absolute path
+to the root of an existing Git checkout, a local branch and the command
+your container should run for tests. Registration creates a new project
+folder and never overwrites one. The default image installs Python and
+pytest. Review the generated `Containerfile`, `context.md` and `project.toml`
+in the folder shown before using the project.
+
+Open **Project setup** and choose **Build test image** when ready.
+Building executes your configured Containerfile and may use the network.
+**Check setup** runs the same checks as `roastloop doctor`. Sign in to both
+agent tools separately. The setup check cannot confirm their login state.
+
+### Run a goal
 
 1. Choose a registered project. Its folder and project name must match.
 2. Enter a goal, for example “Return zero for empty averages and cover
@@ -99,10 +116,34 @@ before restarting the workspace queue.
 **Pause after run** lets the current run finish. For immediate stop requests,
 use `roastloop stop <run>` or `roastloop stop --all`. The workspace never clears
 a STOP file. Only one project queue can run in this workspace at a time.
-**Shut down workspace** exits the idle background process. After a restart,
-open `roastloop` and select **Start queue** to continue saved work.
+**Shut down workspace** exits the idle background process. After an
+interruption, reopen `roastloop`. If the same audited run is still waiting
+for your decision under unchanged settings, the workspace resumes watching
+it. For interrupted execution, inspect the run before selecting **Start
+queue**. A manual pause persists. The heartbeat shows when the worker last
+updated its checkpoint. It does not measure progress inside an agent.
 The workspace reads its configuration on startup. Restart it after changing
 your shell environment. Logs are under `~/.roastloop/workspace.log`.
+
+### Ask Roastloop
+
+The local command field recognizes a fixed set of questions. It uses queue
+and run data without sending your question to an agent. Actions show a
+preview and require confirmation. A confirmed plan does use your agents.
+
+| Try typing | Result |
+|---|---|
+| What are you working on? | Current activity and next steps |
+| Why is task 2 blocked? | Task status, prerequisites and decisions |
+| Queue | Next eight pending tasks |
+| Budget | Today's estimated Claude spending and run count |
+| Prioritise task 2 | Move pending work forward if prerequisites allow |
+| Plan: handle missing values | Propose a reviewed roadmap |
+| Pause | Pause after the current run or cancel planning |
+| Resume work | Start the selected project's queue |
+
+Pause the worker before changing task order. Approval, rejection, answers,
+rulings, limit increases and landing changes still require a human terminal.
 
 ### Goal checks and automatic follow-ups
 
