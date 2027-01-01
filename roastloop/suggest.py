@@ -7,7 +7,7 @@ import secrets
 import shutil
 from datetime import datetime
 
-from . import agents, controller, gitops, leaks, models, private, report, schema, store, todo, verify
+from . import agents, controller, gitops, leaks, models, private, recovery, report, schema, store, todo, verify
 from .config import ALWAYS_FORBIDDEN, ConfigError, Project
 from .gitops import Workspace
 from .process import Stopped
@@ -81,6 +81,10 @@ class Search:
             if not problems:
                 return a.value
             error = "; ".join(problems)[:1500]
+            if n < limits.retries and (seconds := recovery.delay(a.error, n)):
+                self.say(f"Retrying {who} in {seconds}s")
+                recovery.wait(seconds, self.stop)
+                error = ""
         raise RunError(f"{who} gave no usable answer: {error[:300]}")
 
     def run(self) -> list[dict]:

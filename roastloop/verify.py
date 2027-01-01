@@ -15,6 +15,19 @@ from .config import ConfigError, Project
 TAIL = 150      # log lines handed to the agents
 
 
+class Inconclusive(Exception):
+    """A test command did not produce a trustworthy pass or failure."""
+
+
+def outcome(result: dict) -> bool:
+    for check in result["checks"]:
+        if check["timed_out"]:
+            raise Inconclusive("verification timed out")
+        if check["exit"] < 0 or check["exit"] in (125, 126, 127, 137, 143):
+            raise Inconclusive(f"verification command could not finish (exit {check['exit']})")
+    return result["ok"]
+
+
 def engine(project: Project) -> str:
     name = project.verify.engine or next((e for e in ("podman", "docker") if shutil.which(e)), "")
     if not name or not shutil.which(name):

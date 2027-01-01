@@ -106,7 +106,7 @@ def _spread(found: list, most: int) -> list:
 def fails_without(project: Project, ws, base: str, head: str, step, should_stop) -> bool:
     """Do the tests of `head` fail on the old code?"""
     code = [c.path for c in ws.changes(base, head) if is_code(c.path, project)]
-    return not verify.run(project, ws, ws.with_old(head, base, code), step, should_stop)["ok"]
+    return not verify.outcome(verify.run(project, ws, ws.with_old(head, base, code), step, should_stop))
 
 
 def unnoticed(project: Project, ws, base: str, head: str, step, should_stop) -> dict:
@@ -120,6 +120,6 @@ def unnoticed(project: Project, ws, base: str, head: str, step, should_stop) -> 
         own = step / f"{n:02d}"
         own.mkdir()
         tried += 1
-        if verify.run(project, ws, tree, own, should_stop)["ok"]:
+        if verify.outcome(verify.run(project, ws, tree, own, should_stop)):
             out.append({k: place[k] for k in ("file", "line", "text")})
     return {"tried": tried, "left": len(found) - tried, "places": out}

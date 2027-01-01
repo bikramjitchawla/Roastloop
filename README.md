@@ -128,6 +128,32 @@ Skipped or rejected work remains incomplete. Manual lists and the standalone
 The separate `roastloop board` and phone views remain read-only.
 See [implementation progress](docs/workspace.md) for the current scope.
 
+### What Roastloop remembers
+
+After a goal passes its integrated checks, future plans and runs can reuse
+up to three relevant requirements and source excerpts. The board shows
+which files and commits supplied the evidence. Both agents receive the
+same context. A prior requirement is historical evidence, never an order.
+
+Recall uses the existing local goal records. It skips changed files, missing
+approvals, failed audits and evidence from other repositories. Set
+`memory = false` under `[work]` in your project settings to disable recall
+for new work. The goal history remains available.
+
+### When a task gets stuck
+
+Recognized temporary provider errors trigger a delay before the next
+configured retry. The delay starts at one second and doubles up to 16 seconds.
+STOP still interrupts the wait. Invalid responses use the normal format
+retry. A timed-out test command or a recognized execution failure stops the
+run without counting as evidence that a test caught a defect.
+
+When two consecutive verification attempts fail the same way, Claude gets
+the current diff and failure log to revise its approach. Codex reviews that
+design before another build. This can happen once per run and consumes
+existing design, fix and agent budgets. The original test requirements
+carry forward. Human decisions and exhausted limits still pause the run.
+
 ## Commands
 
 | Command | What it does |
@@ -427,7 +453,7 @@ No agent can approve for you, and the board cannot either. Use an SSH app on the
 ## Not built yet
 
 1. Starting a run from a failed check or a pull request
-2. Lessons that carry over between runs, each with proof and approved by you
+2. Owner-curated project lessons beyond automatic recall of verified goal evidence
 3. An MCP server to start runs and read results (never to approve)
 4. Looking for work on a schedule
 5. Approving from the phone's board, with a fingerprint

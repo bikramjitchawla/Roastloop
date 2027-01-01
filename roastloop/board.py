@@ -72,6 +72,13 @@ def frames(run) -> list[dict]:
         kind, d = e["kind"], e["data"]
         if kind == "created":
             add(e, "You started the run", d.get("title", ""))
+        elif kind == "memory":
+            add(e, "Reused evidence from verified goals",
+                ", ".join(f"{x['file']} at {x['commit'][:8]}" for x in d["sources"]))
+        elif kind == "backoff":
+            add(e, f"Retrying {d['agent']} in {d['seconds']}s", "Temporary provider error")
+        elif kind == "replan":
+            add(e, "Repeated failure. Revisiting the design", d["commit"][:8], station="design", mood="work")
         elif kind == "attached":
             add(e, "You attached reference material", d["source"])
         elif kind == "sandbox_check" and not d["ok"]:

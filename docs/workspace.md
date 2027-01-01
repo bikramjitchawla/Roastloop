@@ -56,6 +56,28 @@ and follow-up together so a restart cannot duplicate a published correction.
 Each round gets its own call limits and uses the shared daily allowance.
 Repetition or the configured correction count stops the loop for review.
 
+## Fourth milestone
+
+The queue's persistent goal records are the source of project memory.
+Retrieval ranks prior acceptance checks by shared words and explicit paths.
+It checks commit ancestry, the current contents of the planned files, source
+quotes, project identity, approval and audit records. The context includes
+at most three matches from the twelve highest-ranked candidates. A fresh
+run records the sources in its event log. Disable retrieval with
+`work.memory = false`. This does not erase existing reports.
+
+Agent retries use interruptible exponential delays for known transient
+errors. The verification path treats timeouts, signal termination and
+selected runner exit codes as inconclusive, including during test-first
+checks and mutation probes. Other exit codes still depend on the project's
+test command reporting failures correctly.
+
+A repeated verification failure can trigger one design revision in the
+same private workspace. Comparison ignores elapsed times, temporary step
+paths and memory addresses. The controller keeps the current diff, original
+test obligations, open findings and spent budgets. A revised design must
+go through independent review. The board records retry and replan events.
+
 ## Checks
 
 Use `python -m pytest -q`. Workspace tests exercise the local HTTP API,
@@ -64,7 +86,8 @@ rejected requests and STOP handling. The stand-ins use temporary Git repos.
 
 ## Remaining work
 
-- Expand a blocked task into corrective subtasks within the original scope.
+- Support splitting a blocked task into smaller tasks during execution.
+  Current recovery revises its design within the same run.
 - Track milestones and attempts. Goal checks currently follow per-run
   integration. A future staging branch could validate before release.
 - Add a recovery journal and heartbeat before enabling automatic restart

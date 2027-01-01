@@ -945,3 +945,20 @@ def test_correction_cannot_edit_other_files(lab, steps):
     run.save()
     assert controller.Controller(run).advance() == "needs_you"
     assert "extra.py" in run.state["reason"] and run.state["head"] == run.state["base"]
+
+
+def test_stop_during_backoff_prevents_another_call(lab, steps, monkeypatch):
+    from roastloop import recovery
+    steps["claude"].insert(0, {"error": "HTTP 429"})
+    monkeypatch.setattr(recovery, "sleep", lambda _: (store.home() / "STOP").touch())
+    assert lab.start(steps) == "stopped"
+    assert len(lab.calls()) == 1
+
+
+def test_inconclusive_verification_never_proves_a_test(lab, steps, monkeypatch):
+    from roastloop import tdd
+    result = {"ok": False, "checks": [{"timed_out": True, "exit": 1}]}
+    monkeypatch.setattr(verify, "run", lambda *args: result)
+    with pytest.raises(verify.Inconclusive):
+        tdd.fails_without(None, type("WS", (), {"changes": lambda *a: [], "with_old": lambda *a: "old"})(),
+                          "a", "b", None, None)

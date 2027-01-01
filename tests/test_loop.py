@@ -234,3 +234,37 @@ def test_after_approval_land_comes_first(lab, steps):
     first, push, new, *_ = report.next_steps(lab.run)
     assert f"roastloop land {lab.s['id']}" in first and "that updates it" in push and "push origin main" in push and "new pull request" in new
     assert all(x.count("`") in (0, 2) for x in report.next_steps(lab.run))          # the board shows one command per line
+
+
+def repeated_failure(steps):
+    wrong = demo.FIRST.replace("return 0.0", "return 1.0")
+    broken = [{"write": {"stats.py": wrong + f"# try {n}\n", "test_stats.py": demo.NEW_TEST},
+               "answer": {"summary": "same regression", "responses": []}} for n in range(2)]
+    revised = {"answer": {**steps["claude"][0]["answer"], "approach": "Use a falsy sequence check", "tests": []}}
+    steps["claude"][1:1] = [*broken, revised]
+    steps["codex"].insert(1, review())
+    return steps
+
+
+def test_repeated_failure_gets_one_reviewed_replan(lab, steps):
+    assert lab.start(repeated_failure(steps)) == "ready"
+    calls = lab.calls()
+    assert [c["who"] for c in calls[:6]] == ["claude", "codex", "claude", "claude", "claude", "codex"]
+    assert "1.0 != 0.0" in calls[4]["prompt"] and "1.0 != 0.0" in calls[5]["prompt"]
+    assert lab.s["design"]["tests"] and lab.s["fix_rounds"] == 3
+    assert len([e for e in lab.run.events() if e["kind"] == "replan"]) == 1
+    assert lab.run.audit() == []
+
+
+def test_replan_preserves_call_limit_and_resumes_at_review(lab, steps):
+    assert lab.start(repeated_failure(steps), "limits = {agent_calls = 5}") == "needs_you"
+    assert lab.s["reason_code"] == "calls" and lab.s["stage"] == "design_review"
+    controller.extend(lab.run, 0, 6, 0, 0)
+    assert lab.go() == "ready" and lab.calls()[5]["who"] == "codex"
+
+
+def test_transient_retry_recorded(lab, steps):
+    steps["claude"].insert(0, {"error": "503 service unavailable"})
+    assert lab.start(steps) == "ready"
+    backoff, = [e["data"] for e in lab.run.events() if e["kind"] == "backoff"]
+    assert backoff["seconds"] == 1 and backoff["agent"] == "claude"

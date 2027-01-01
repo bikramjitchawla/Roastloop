@@ -472,3 +472,21 @@ def test_correction_plan_must_stay_in_scope(bench):
     with pytest.raises(store.RunError, match="original files"):
         goals.Evaluation(load(b.file), goals.pending(b.items())).run()
     assert not b.items("todo")
+
+
+def test_project_memory_is_relevant_and_invalidated(bench):
+    from roastloop import goals
+    b = integrated_goal(bench)
+    b.answers(codex=[{"answer": {"checks": [evidence(0), evidence(1)]}}])
+    p = load(b.file)
+    goals.Evaluation(p, goals.pending(b.items())).run()
+    def context(what):
+        run = controller.create_run(p, f"# {what}\n\n## Done when\n\n- regression covered")
+        assert not run.audit()
+        return (run.folder / "context.md").read_text()
+    assert "if not numbers:" in context("Handle empty sequences in stats.py")
+    assert "if not numbers:" not in context("Document installation")
+    (b.repo / "stats.py").write_text(demo.SECOND + "# later edit\n")
+    controller.gitops._git(["-C", str(b.repo), "-c", "user.name=demo", "-c", "user.email=demo@localhost",
+                            "commit", "-am", "Change implementation"])
+    assert "if not numbers:" not in context("Handle empty sequences in stats.py")

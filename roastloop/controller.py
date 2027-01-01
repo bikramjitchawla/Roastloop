@@ -14,7 +14,7 @@ import secrets
 from datetime import datetime
 from pathlib import Path
 
-from . import agents, gitops, leaks, private, report, schema, tdd, verify
+from . import agents, gitops, leaks, memory, private, recovery, report, schema, tdd, verify
 from .config import Limits, Project
 from .gitops import GitError, Workspace
 from .process import Stopped
@@ -99,6 +99,9 @@ def create_run(project: Project, brief: str, attached: list[dict] | tuple = ()) 
     with run.lock():
         ws = Workspace.create(run.folder, run.state["branch"], project.repo, full, commit)
         shared = shared_context(project, ws, commit)
+        if recalled := memory.recall(project, ws, commit, brief):
+            shared.append(memory.context(recalled))
+            run.event("memory", sources=[{"commit": r["commit"], "file": r["file"]} for r in recalled])
         for name, text in (("brief.md", brief.strip()), ("context.md", "\n\n".join(shared) or "(none)")):
             (run.folder / name).write_text(text + "\n", encoding="utf-8")
             run.record_file(run.folder / name)
@@ -151,6 +154,8 @@ class Controller:
                         raise Stopped
                     getattr(self, f"_{self.s['stage']}")()
                     self.run.save()
+            except verify.Inconclusive as e:
+                self._pause("failed", str(e), "verification")
             except Pause as p:
                 self._pause(p.status, p.reason, p.code)
             except (Stopped, KeyboardInterrupt):
@@ -188,12 +193,31 @@ class Controller:
         self.s["verified"] = self.s["head"]
         self._go("design")
 
+    def _replan_context(self):
+        if not self.s.get("replanning"):
+            return []
+        return [("Repeated verification failure", _fence(self.s["test_log"])),
+                ("Current implementation", _fence(self.ws.diff(self.s["base"], self.s["head"]), "diff")),
+                ("Recovery task", "Diagnose why the previous fix failed. Choose a different approach within "
+                 "the same brief, preserving all test obligations and existing review findings.")]
+
     def _design(self) -> None:
         again = self._open("design")
         self.say(f"- Design: Claude {'revises the plan' if again else 'investigates and plans'}")
         sections = [("Your last design", _bullets(self.s["design"]))] if self.s["design"] else []
         sections += [("Review findings to answer", self._findings_text(again))] if again else []
-        value = self._ask("design", "claude", "architect", sections, "design")
+        def changed_approach(value):
+            if self.s.get("replanning") and not again:
+                old = self.s["design"]["approach"]
+                if not value["questions"] and (not value["approach"].strip() or
+                        value["approach"].casefold().split() == old.casefold().split()):
+                    return ["The same fix failed twice. Give a different approach or ask the owner a question."]
+            return []
+
+        value = self._ask("design", "claude", "architect", sections + self._replan_context(), "design",
+                          check=changed_approach)
+        if self.s.get("replanning"):
+            value["tests"] = list(dict.fromkeys(self.s["design"]["tests"] + value["tests"]))
         self.s["design"] = {k: v for k, v in value.items() if k != "responses"}
         self._take_responses(again, value["responses"], changed=True)
         self._go("design_review")
@@ -202,9 +226,9 @@ class Controller:
 
     def _design_review(self) -> None:
         self.say("- Design review: Codex checks the plan")
-        self._review_with("design-review", "design_reviewer", "design", [("The design", _bullets(self.s["design"]))])
+        self._review_with("design-review", "design_reviewer", "design", [("The design", _bullets(self.s["design"]))] + self._replan_context())
         if not self._open("design"):
-            self._go(tdd.first_step(self.s))
+            self._go(_after_design(self.s))
             return
         self._stop_on_stalemate("design")
         if self.s["design_rounds"] >= self.project.limits.design_rounds:
@@ -230,11 +254,11 @@ class Controller:
         result = verify.run(self.project, self.ws, commit, step, self.run.stop_requested)
         (step / "log.txt").write_text(result["log"] + "\n", encoding="utf-8")
         self.run.record_file(step / "log.txt")
-        endless = any(c["timed_out"] for c in result["checks"])
-        self.run.event("red", step=step.name, ok=not result["ok"] and not endless, commit=commit)
-        if result["ok"] or endless:
+        verify.outcome(result)
+        self.run.event("red", step=step.name, ok=not result["ok"], commit=commit)
+        if result["ok"]:
             self.ws.reset(self.s["head"])
-            return self._tests_again("the tests do not come to an end" if endless else "the new tests already pass on today's code, so they prove nothing about the change")
+            return self._tests_again("the new tests already pass on today's code, so they prove nothing about the change")
         self.s.update(head=commit, tests_commit=commit, red_log=result["log"], test_note="")
         self._go("build")
 
@@ -281,13 +305,22 @@ class Controller:
         result = self._run_checks("verify")
         weak = self._prove() if result["ok"] else ""
         if result["ok"] and not weak:
-            self.s.update(verified=self.s["head"], test_log="")
+            self.s.update(verified=self.s["head"], test_log="", failure_signature="")
             self._go("review")
             return
         self.say(f"  {weak or 'tests failed'}")
         self.s["test_log"] = weak or result["log"]
         self._go("build")
         self._use_fix_round("the tests still fail after the last allowed fix")
+        signature = recovery.signature(self.s["test_log"])
+        repeated = signature == self.s.get("failure_signature")
+        self.s["failure_signature"] = signature
+        if repeated and not self.s.get("replanned") and self.s["design_rounds"] < self.project.limits.design_rounds:
+            self.s["design_rounds"] += 1
+            self.s.update(replanned=True, replanning=True)
+            self.run.event("replan", commit=self.s["head"], failure=signature)
+            self.say("- Repeated failure. Revisiting the design before another fix")
+            self._go("design")
 
     def _prove(self) -> str:
         """Are these tests worth something? Returns what is wrong, or ''. What no test notices is kept for the review."""
@@ -354,6 +387,7 @@ class Controller:
         (step / "log.txt").write_text(result["log"] + "\n", encoding="utf-8")
         self.run.record_file(step / "log.txt")
         self.run.event("checks", step=step.name, ok=result["ok"], commit=result["commit"], checks=result["checks"])
+        verify.outcome(result)
         return result
 
     def _commit(self, said: dict, fixing: bool, step_name: str = "") -> str | None:
@@ -429,6 +463,11 @@ class Controller:
                 return a.value
             error = "; ".join(problems)[:1500]
             self.say(f"  {who} gave no usable answer: {error[:160]}")
+            if attempt < limits.retries and (seconds := recovery.delay(a.error, attempt)):
+                self.run.event("backoff", agent=who, seconds=seconds, stage=self.s["stage"])
+                self.say(f"- Retrying {who} in {seconds}s")
+                recovery.wait(seconds, self.run.stop_requested)
+                error = ""
         if edit:
             self.ws.reset(self.s["head"])
         raise Pause("failed", f"{who} gave no usable answer in {limits.retries + 1} tries: {error[:300]}", "agent")
@@ -636,6 +675,12 @@ def _needs_you(run: Run) -> None:
         raise RunError(f"this run is {run.state['status'].replace('_', ' ')}, so there is nothing to decide")
 
 
+def _after_design(state):
+    if state.pop("replanning", False) and state.get("tests_commit"):
+        return "build"
+    return tdd.first_step(state)
+
+
 def _continue(run: Run, count: bool = False) -> None:
     """Pick the stage to continue from after you decided something. Deciding gives one more try, not a fresh budget."""
     s, why = run.state, run.state["reason_code"]
@@ -643,7 +688,7 @@ def _continue(run: Run, count: bool = False) -> None:
     if why in ("calls", "budget", "size"):
         pass                                    # the stage that was about to run is still the right one
     elif s["stage"] in ("design", "design_review"):
-        s["stage"] = "design" if pending("design") else tdd.first_step(s)
+        s["stage"] = "design" if pending("design") else _after_design(s)
         s["design_rounds"] += count and why == "rounds"
     elif s["stage"] == "tests":
         s["test_tries"] = min(s.get("test_tries", 0), 1)            # one more try
